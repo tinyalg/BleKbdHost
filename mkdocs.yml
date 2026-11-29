@@ -1,4 +1,5 @@
 site_name: BleKbdHost
+site_url: https://blekbdhost.tinyalg.com/
 site_description: Non-blocking BLE HID Keyboard Host (HOGP) library for ESP32 / M5Stack
 repo_url: https://github.com/tinyalg/BleKbdHost
 
@@ -19,12 +20,10 @@ markdown_extensions:
           class: mermaid
           format: !!python/name:pymdownx.superfences.fence_div_format
 
-extra_javascript:
-  - https://unpkg.com/mermaid@11/dist/mermaid.min.js
-
 extra_css:
   - extra.css
 
 extra_javascript:
+  - https://unpkg.com/mermaid@11/dist/mermaid.min.js
   - path: https://kunimi.tinyalg.workers.dev/script.js
     async: true

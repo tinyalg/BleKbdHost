@@ -24,3 +24,7 @@ extra_javascript:
 
 extra_css:
   - extra.css
+
+extra_javascript:
+  - path: https://kunimi.tinyalg.workers.dev/script.js
+    async: true

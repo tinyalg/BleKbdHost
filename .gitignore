@@ -1,0 +1,8 @@
+.DS_Store
+Thumbs.db
+.vscode/
+.pio/
+.venv/
+.vale/styles/Microsoft/
+site/
+BleKbdHost-*.tar.gz

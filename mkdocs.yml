@@ -1,0 +1,27 @@
+site_name: BleKbdHost
+site_description: Non-blocking BLE HID Keyboard Host (HOGP) library for ESP32 / M5Stack
+repo_url: https://github.com/tinyalg/BleKbdHost
+
+theme:
+  name: readthedocs
+
+nav:
+  - Home: index.md
+  - Get started: getting-started.md
+  - Examples: examples.md
+  - API reference: api.md
+  - Compatibility and HOGP notes: compatibility.md
+  - Testing: test.md
+
+markdown_extensions:
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_div_format
+
+extra_javascript:
+  - https://unpkg.com/mermaid@11/dist/mermaid.min.js
+
+extra_css:
+  - extra.css

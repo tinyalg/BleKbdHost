@@ -65,7 +65,7 @@ Many compact Bluetooth keyboards provide host OS mode shortcuts (such as `Fn + Q
 ## Known limitations
 
 - **No Passkey Entry pairing:**
-  Keyboards that require 6-digit numeric passkey entry during BLE pairing (such as the Logitech Pebble Keys 2 K380s) fail authentication with `Error::AuthFailed`. Only keyboards that support **Just Works** pairing (`BLE_HS_IO_NO_INPUT_OUTPUT`) work with this library.
+  Keyboards that require 6-digit numeric passkey entry during BLE pairing (such as the Logicool / Logitech Pebble Keys 2 K380s) fail authentication with `Error::AuthFailed`. Only keyboards that support **Just Works** pairing (`BLE_HS_IO_NO_INPUT_OUTPUT`) work with this library.
 - **Composite reports with leading Report IDs (such as 9-byte packets):**
   The parser doesn't support combo devices (such as keyboards with built-in touchpads or dual 2.4 GHz and BLE keyboards) that prepend a 1-byte Report ID inside the GATT notification payload (`[ReportID, Modifier, Reserved, Key1..Key6]`).
 - **Bitmask consumer reports:**
@@ -79,7 +79,7 @@ Many compact Bluetooth keyboards provide host OS mode shortcuts (such as `Fn + Q
 
 ## Inspect unsupported keyboards
 
-If a keyboard connects (`State::Connected`) but certain keys don't register, attach a raw report callback (or flash `examples/M5Core2_KeyInspector`) to inspect the exact bytes transmitted:
+If a keyboard connects (`State::Connected`) during [QuickStart](getting-started.md) but keys don't register, attach a raw report callback (or flash `examples/M5Core2_KeyInspector`) to inspect the exact bytes transmitted:
 
 ```cpp
 keyboard.setRawReportCallback([](uint16_t handle, const uint8_t* data, size_t len) {

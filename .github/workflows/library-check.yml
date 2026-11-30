@@ -35,8 +35,9 @@ jobs:
         uses: arduino/arduino-lint-action@v3
         with:
           compliance: specification
-          library-manager: submit # Replace submit with update
-            platformio-pack:
+          library-manager: submit # Replace submit with update after initial registration
+
+  platformio-pack:
     name: PlatformIO Pack Check
     runs-on: ubuntu-latest
     timeout-minutes: 5

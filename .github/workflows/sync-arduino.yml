@@ -1,0 +1,96 @@
+name: Sync Arduino Mirror
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to sync (e.g. v0.1.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    name: Sync to BleKbdHost-Arduino
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout source tag
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.ARDUINO_MIRROR_APP_CLIENT_ID }}
+          private-key: ${{ secrets.ARDUINO_MIRROR_APP_PRIVATE_KEY }}
+          owner: tinyalg
+          repositories: BleKbdHost-Arduino
+          permission-contents: write
+
+      - name: Stage clean distribution repository
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          git clone "https://x-access-token:${APP_TOKEN}@github.com/tinyalg/BleKbdHost-Arduino.git" /tmp/arduino-dist
+
+          if git -C /tmp/arduino-dist rev-parse --verify origin/main >/dev/null 2>&1; then
+            git -C /tmp/arduino-dist checkout -B main origin/main
+          else
+            git -C /tmp/arduino-dist symbolic-ref HEAD refs/heads/main
+          fi
+
+          if git -C /tmp/arduino-dist rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            echo "ERROR: Tag ${TAG} already exists on BleKbdHost-Arduino"
+            exit 1
+          fi
+
+          find /tmp/arduino-dist -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
+
+          cp LICENSE library.properties /tmp/arduino-dist/
+          cp -R src examples /tmp/arduino-dist/
+
+          python3 - "$TAG" <<'EOF'
+          import pathlib, sys
+          tag = sys.argv[1]
+          readme = pathlib.Path("README.md").read_text(encoding="utf-8")
+          readme = readme.replace(
+              "](docs/",
+              f"](https://github.com/tinyalg/BleKbdHost/blob/{tag}/docs/"
+          )
+          pathlib.Path("/tmp/arduino-dist/README.md").write_text(readme, encoding="utf-8")
+          EOF
+
+          cd /tmp/arduino-dist
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if [ -n "$(git status --porcelain)" ]; then
+            git commit -m "Release ${TAG}"
+          fi
+          git tag "${TAG}"
+
+          echo "Staged files:"
+          git ls-files
+
+      - name: Run Arduino Lint on staged mirror
+        uses: arduino/arduino-lint-action@v3
+        with:
+          path: /tmp/arduino-dist
+          compliance: specification
+          library-manager: submit # Replace submit with update after initial registration
+
+      - name: Push main branch and tag to mirror
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          git -C /tmp/arduino-dist push origin main
+          git -C /tmp/arduino-dist push origin "${TAG}"

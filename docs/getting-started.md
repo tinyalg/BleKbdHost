@@ -18,9 +18,20 @@ lib_deps =
     https://github.com/tinyalg/BleKbdHost.git
 ```
 
+### Arduino IDE
+
+1. Install **esp32** (v3.3.12 or later) by Espressif Systems in **Tools → Board → Boards Manager**.
+2. Install libraries in **Tools → Manage Libraries**.
+* **NimBLE-Arduino** (**v2.5.2 or later**)
+* **M5Unified** (v0.2.29 or later), if you have an M5Stack board
+
+
+3. Download this repository as a ZIP file from GitHub and select **Sketch → Include Library → Add .ZIP Library...** (once registered in Library Manager, you can install **BleKbdHost** directly from **Manage Libraries**).
+4. Open **File → Examples → BleKbdHost → QuickStart** and upload to your board.
+
 ## Quick start
 
-You can find this minimal serial sketch in `examples/QuickStart/main.cpp`. 
+You can find this minimal serial sketch in `examples/QuickStart/QuickStart.ino`.
 
 1. Build and flash the sketch, and then open the Serial Monitor (`115200` bps).
 2. After a reset with no saved bond, the ESP32 starts a 30-second pairing scan. Put your Bluetooth keyboard into pairing mode to connect.

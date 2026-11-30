@@ -32,7 +32,7 @@ pio run -e m5core2_inspector -t upload
 
 ### Option 2: Copy into your own PlatformIO project
 
-To try an example inside a separate PlatformIO project, add the required libraries to `lib_deps` in your `platformio.ini` and copy `main.cpp` from the corresponding `examples/` folder into your project's `src/` directory.
+To try an example inside a separate PlatformIO project, add the required libraries to `lib_deps` in your `platformio.ini` and copy the `.ino` sketch from the corresponding `examples/` folder into your project as `src/main.cpp`.
 
 For `QuickStart` on a generic ESP32 board:
 
@@ -65,7 +65,7 @@ lib_deps =
 
 ## 1. `QuickStart`
 
-Source: `examples/QuickStart/main.cpp`
+Source: `examples/QuickStart/QuickStart.ino`
 
 A minimal sketch that prints saved keyboards, connection state changes, and typed ASCII characters to the Serial Monitor at `115200` bps.
 
@@ -89,7 +89,7 @@ Send single-character commands from the Serial Monitor (`115200` bps):
 
 ## 2. `M5Core2_Basic`
 
-Source: `examples/M5Core2_Basic/main.cpp`
+Source: `examples/M5Core2_Basic/M5Core2_Basic.ino`
 
 A clean reference implementation demonstrating how to integrate `BleKbdHost` into an interactive GUI loop without blocking touch input or display rendering.
 
@@ -107,7 +107,7 @@ The application divides the `320x240` screen into three independent regions:
 | --- | --- | --- |
 | `State::Idle` | Dark grey | `KB: NONE [TAP TO PAIR]` |
 | `State::WaitingReconnect` | Navy | `KB: STANDBY [TAP:NEW]` |
-| `State::PairingScan` | Orange | `PAIRING (30s) [TAP:STOP]` |
+| `State::PairingScan` | Orange | `PAIRING (<sec>s) [TAP:STOP]` |
 | `State::Connecting` | Orange | `KB: CONNECTING...` |
 | `State::Connected` | Dark green | `KB: <Device Name>` |
 
@@ -124,7 +124,7 @@ The application divides the `320x240` screen into three independent regions:
 
 ## 3. `M5Core2_KeyInspector`
 
-Source: `examples/M5Core2_KeyInspector/main.cpp`
+Source: `examples/M5Core2_KeyInspector/M5Core2_KeyInspector.ino`
 
 A diagnostic workbench designed to verify every key on US and JIS keyboards—including Shift layers, modifiers, function keys, JIS conversion keys, and 16-bit Consumer Control media keys—and to inspect unknown BLE HID keyboards.
 

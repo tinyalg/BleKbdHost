@@ -1,6 +1,6 @@
 {
     "name": "BleKbdHost",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "description": "Non-blocking BLE HID Keyboard Host (HOGP) library for ESP32 using NimBLE-Arduino",
     "keywords": ["ble", "hid", "hogp", "keyboard", "host", "jis", "nimble", "esp32", "m5stack"],
     "repository": {
@@ -24,17 +24,17 @@
         {
             "name": "QuickStart",
             "base": "examples/QuickStart",
-            "files": ["main.cpp"]
+            "files": ["QuickStart.ino"]
         },
         {
             "name": "M5Core2_Basic",
             "base": "examples/M5Core2_Basic",
-            "files": ["main.cpp"]
+            "files": ["M5Core2_Basic.ino"]
         },
         {
             "name": "M5Core2_KeyInspector",
             "base": "examples/M5Core2_KeyInspector",
-            "files": ["main.cpp"]
+            "files": ["M5Core2_KeyInspector.ino"]
         }
     ],
     "export": {
@@ -42,8 +42,11 @@
             "docs",
             "site",
             "test",
-            "mkdocs.yml",
+            "scripts",
+            "mkdocs*.yml",
             "platformio.ini",
+            ".github",
+            ".pio",
             ".venv",
             ".vale",
             ".vale.ini",

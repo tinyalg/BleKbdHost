@@ -1,0 +1,113 @@
+name: Library Check
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "*"
+    paths-ignore:
+      - "docs/**"
+      - "mkdocs*.yml"
+      - ".vale/**"
+      - ".vale.ini"
+  pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "mkdocs*.yml"
+      - ".vale/**"
+      - ".vale.ini"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  arduino-lint:
+    name: Arduino Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Run Arduino Lint
+        uses: arduino/arduino-lint-action@v3
+        with:
+          compliance: specification
+          library-manager: submit # Replace submit with update
+            platformio-pack:
+    name: PlatformIO Pack Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.x"
+          cache: "pip"
+
+      - name: Install PlatformIO Core
+        run: pip install --upgrade platformio
+
+      - name: Pack library with pio pkg pack
+        run: |
+          mkdir -p /tmp/pio-pkg
+          pio pkg pack -o /tmp/pio-pkg
+
+      - name: Verify versions and archive contents
+        run: |
+          python3 - <<'EOF'
+          import configparser, glob, json, pathlib, sys, tarfile
+
+          with open("library.json", encoding="utf-8") as f:
+              pio_ver = json.load(f)["version"].strip()
+
+          cp = configparser.ConfigParser(interpolation=None)
+          with open("library.properties", encoding="utf-8") as f:
+              cp.read_string("[root]\n" + f.read())
+          ard_ver = cp["root"]["version"].strip()
+
+          if pio_ver != ard_ver:
+              sys.exit(f"ERROR: Version mismatch: library.json ({pio_ver}) != library.properties ({ard_ver})")
+          print(f"OK: Version matched ({pio_ver})")
+
+          archives = glob.glob("/tmp/pio-pkg/*.tar.gz")
+          if not archives:
+              sys.exit("ERROR: No archive created by pio pkg pack")
+
+          with tarfile.open(archives[0], "r:gz") as tar:
+              files = {m.name.lstrip("./") for m in tar.getmembers() if m.isfile()}
+
+          print("Packed files:")
+          for name in sorted(files):
+              print(f"  {name}")
+
+          required = [
+              "library.json",
+              "library.properties",
+              "src/BleKbdHost.h",
+              "src/BleKbdHost.cpp",
+              "examples/QuickStart/QuickStart.ino",
+              "examples/M5Core2_Basic/M5Core2_Basic.ino",
+              "examples/M5Core2_KeyInspector/M5Core2_KeyInspector.ino",
+          ]
+          missing = [r for r in required if not any(f == r or f.endswith("/" + r) for f in files)]
+          if missing:
+              sys.exit(f"ERROR: Missing required files in package: {missing}")
+
+          forbidden_dirs = {".github", ".pio", ".venv", ".vale", "docs", "site", "test", "scripts"}
+          forbidden_files = {"platformio.ini", "mkdocs.yml", "mkdocs.prod.yml"}
+          leaked = [
+              f for f in files
+              if forbidden_dirs.intersection(pathlib.PurePosixPath(f).parts)
+              or pathlib.PurePosixPath(f).name in forbidden_files
+          ]
+          if leaked:
+              sys.exit(f"ERROR: Excluded files leaked into package: {sorted(leaked)}")
+
+          print("OK: Archive contents verified.")
+          EOF

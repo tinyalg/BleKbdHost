@@ -86,7 +86,7 @@ jobs:
         with:
           path: /tmp/arduino-dist
           compliance: specification
-          library-manager: submit # Replace submit with update after initial registration
+          library-manager: update
 
       - name: Push main branch and tag to mirror
         env:

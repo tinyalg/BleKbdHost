@@ -2,15 +2,8 @@ name: Library Check
 
 on:
   push:
-    branches:
-      - main
     tags:
       - "*"
-    paths-ignore:
-      - "docs/**"
-      - "mkdocs*.yml"
-      - ".vale/**"
-      - ".vale.ini"
   pull_request:
     paths-ignore:
       - "docs/**"
@@ -35,8 +28,9 @@ jobs:
         uses: arduino/arduino-lint-action@v3
         with:
           compliance: specification
-          library-manager: submit # Replace submit with update
-            platformio-pack:
+          library-manager: submit # Replace submit with update after initial registration
+
+  platformio-pack:
     name: PlatformIO Pack Check
     runs-on: ubuntu-latest
     timeout-minutes: 5

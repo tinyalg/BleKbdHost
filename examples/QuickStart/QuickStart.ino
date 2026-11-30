@@ -1,3 +1,5 @@
+// Uncomment the next line on M5Stack Core2 in Arduino IDE to initialize power management:
+// #define USE_M5UNIFIED
 #ifdef USE_M5UNIFIED
 #include <M5Unified.h>
 #endif

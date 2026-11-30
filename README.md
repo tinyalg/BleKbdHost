@@ -92,7 +92,17 @@ void loop() {
 }
 ```
 
-For the full serial sketch with startup bond listing and `p` and `u` commands, see [`examples/QuickStart/main.cpp`](examples/QuickStart/main.cpp).
+For the full serial sketch with startup bond listing and `p` and `u` commands, see [`examples/QuickStart/QuickStart.ino`](examples/QuickStart/QuickStart.ino).
+
+
+## Add to your Arduino IDE project
+
+1. Install **esp32** (v3.3.12 or later) by Espressif Systems in **Tools → Board → Boards Manager**.
+2. Install libraries in **Tools → Manage Libraries**.
+    - **NimBLE-Arduino** (**v2.5.2 or later**)
+    - **M5Unified** (v0.2.29 or later), if you have an M5Stack board
+3. Download this repository as a ZIP file from GitHub and select **Sketch → Include Library → Add .ZIP Library...** (once registered in Library Manager, you can install **BleKbdHost** directly from **Manage Libraries**).
+4. Open **File → Examples → BleKbdHost → QuickStart** and upload to your board.
 
 ---
 

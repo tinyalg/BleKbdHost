@@ -56,7 +56,7 @@ board = m5stack-core2
 framework = arduino
 monitor_speed = 115200
 lib_deps =
-    m5stack/M5Unified
+    m5stack/M5Unified@^0.2.29
     h2zero/NimBLE-Arduino@^2.5.2
     https://github.com/tinyalg/BleKbdHost.git
 ```

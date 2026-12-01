@@ -44,11 +44,10 @@
 ## Supported HID report formats
 
 `BleKbdHost` detects incoming packet formats automatically by payload length:
-
-1. **8-byte standard keyboard report (`len == 8` or `len >= 8` default)**
+1. **8-byte standard keyboard report (`len == 8`, or fallback for `len > 8` other than `len == 11`)**
    `[Modifier, Reserved, Key1, Key2, Key3, Key4, Key5, Key6]` (6-key rollover)
 2. **11-byte extended keyboard report (`len == 11`)**
-   `[Modifier, Key1, Key2, Key3, Key4, Key5, Key6, Key7, Key8, Key9, Key10]` (10-key rollover without a reserved byte, which keyboards such as Buffalo use)
+   `[Modifier, Key1, Key2, Key3, Key4, Key5, Key6, Key7, Key8, Key9, Key10]` (10-key rollover without a reserved byte, which keyboards such as BUFFALO use)
 3. **2-byte Consumer Control report (`len == 2`)**
    `[UsageLSB, UsageMSB]` (little-endian 16-bit Usage ID from HID Usage Page `0x0C`)
 

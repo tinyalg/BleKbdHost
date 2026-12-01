@@ -1,6 +1,6 @@
 # BleKbdHost
 
-**BleKbdHost** is a non-blocking **BLE HID Keyboard Host (HOGP)** library for ESP32 and M5Stack built on **NimBLE-Arduino 2.5.2**.
+**BleKbdHost** is a non-blocking **BLE HID Keyboard Host (HOGP)** library for ESP32 and M5Stack built on **NimBLE-Arduino**.
 
 It lets you connect Bluetooth Low Energy keyboards to your ESP32 projects in a few lines of code. You provide your own UI for pairing, using simple hooks for your buttons, LEDs, or display.
 
@@ -30,7 +30,7 @@ Because Bluetooth keyboards vary widely in pairing security and HID report forma
 - **Bluetooth Low Energy (BLE / HOGP)** keyboards (typically Bluetooth 4.0 or later)
 - Keyboards that pair **without requiring a 6-digit numeric PIN / Passkey** (`Just Works` pairing)
 - **Keyboard-only** devices without a built-in touchpad or mouse
-- Multi-OS keyboards switched to **Windows / Android mode** (recommended over iOS / Mac mode, especially for JIS layouts)
+- Multi-OS keyboards switched to **Windows mode** (recommended over iOS / Mac mode, especially for JIS layouts)
 - **Confirmed working models:**
     - THREEPPY MK108 (8-byte HID report, JIS layout)
     - BUFFALO BSKBB335SV (11-byte extended HID report, US layout)
@@ -38,13 +38,13 @@ Because Bluetooth keyboards vary widely in pairing security and HID report forma
 ### Known incompatible
 
 - **Passkey-required keyboards:** Keyboards that require typing a 6-digit PIN during pairing (such as the Logicool / Logitech Pebble Keys 2 K380s) fail authentication with `Error::AuthFailed`.
-- **Bluetooth Classic (BR/EDR) keyboards:** Older Bluetooth 2.0 / 3.0 keyboards do not use BLE HOGP (`0x1812`) and will not appear during scanning (`Error::PairingTimeout`).
-- **Combo / touchpad keyboards:** Devices that prepend a 1-byte Report ID to GATT notifications (such as touchpad combo keyboards or 2.4 GHz + BLE combo keyboards) are not decoded.
+- **Bluetooth Classic (BR/EDR) keyboards:** Older Bluetooth 2.0 / 3.0 keyboards don't use BLE HOGP (`0x1812`) and won't appear during scanning (`Error::PairingTimeout`).
+- **Combo / touchpad keyboards:** Devices that prepend a 1-byte Report ID to GATT notifications (such as touchpad combo keyboards or 2.4 GHz + BLE combo keyboards) aren't decoded.
 - **Bitmask media keys:** Consumer Control keys encoded as bitfields rather than 2-byte Usage IDs are ignored.
 
 ---
 
-### Test your keyboard first
+## Test your keyboard first
 
 Before adding `BleKbdHost` to your own project, flash the **`QuickStart`** sketch to check whether your keyboard pairs, types, and reconnects properly:
 

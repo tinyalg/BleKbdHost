@@ -17,13 +17,12 @@ Before integrating `BleKbdHost` into your own project, test your Bluetooth keybo
 
 #### Using PlatformIO (no project setup required)
 
-Clone this repository and flash the preconfigured `quickstart` environment directly:
+Clone the repository and flash the preconfigured `quickstart` environment directly:
 
 ```bash
 git clone https://github.com/tinyalg/BleKbdHost.git
 cd BleKbdHost
 pio run -e quickstart -t upload -t monitor
-
 ```
 
 > **M5Stack Core2 users:** Run `pio run -e m5core2_quickstart -t upload -t monitor` instead so `M5Unified` initializes power management and mutes speaker noise.
@@ -31,20 +30,19 @@ pio run -e quickstart -t upload -t monitor
 #### Using Arduino IDE
 
 1. Install **esp32** (v3.3.12 or later) by Espressif Systems in **Tools → Board → Boards Manager**.
-2. Install **NimBLE-Arduino** (**v2.5.2 or later**) in **Tools → Manage Libraries** (also install **M5Unified** if using an M5Stack board).
-3. Download [this repository](https://github.com/tinyalg/BleKbdHost.git) as a ZIP file from GitHub and select **Sketch → Include Library → Add .ZIP Library...** (once registered in Library Manager, you can install **BleKbdHost** directly from **Manage Libraries**).
-4. Open **File → Examples → BleKbdHost → QuickStart**, upload it to your board, and open the Serial Monitor at **`115200` bps**.
+2. Install **BleKbdHost** in **Tools → Manage Libraries** (install dependencies such as **NimBLE-Arduino** v2.5.2 or later when prompted, and **M5Unified** if using an M5Stack board).
+3. Open **File → Examples → BleKbdHost → QuickStart**, upload it to your board, and open the Serial Monitor at **`115200` bps**.
 
 ### 2. Run the 3-point check
 
-1. **Pairing:** On first boot with no saved bond, the ESP32 starts a **30-second pairing scan**. Put your keyboard into pairing mode and check that `[State] Connected to: <Keyboard Name>` appears in the Serial Monitor.
+1. **Pairing:** On first boot with no saved bond, `QuickStart` starts a **30-second pairing scan**. Put your keyboard into pairing mode and check that `[State] Connected to: <Keyboard Name>` appears in the Serial Monitor.
 2. **Typing:** Type letters, numbers, symbols, `Enter`, and `Backspace` on your keyboard and confirm they appear in the Serial Monitor.
-* *JIS keyboard users:* Uncomment `keyboard.setLayout(BleKbdHost::Layout::JIS);` in `setup()` and switch multi-OS keyboards to **Windows mode** if symbols do not match keycaps.
+    * *JIS keyboard users:* Uncomment `keyboard.setLayout(BleKbdHost::Layout::JIS);` in `setup()` and switch multi-OS keyboards to **Windows mode** if symbols don't match keycaps.
 
 
 3. **Sleep & Reconnection:** Turn off the keyboard (or let it enter sleep mode), then press any key on the keyboard. Confirm that it reconnects automatically without re-pairing.
-* To test another keyboard, send **`p`** from the Serial Monitor to start a new 30-second scan.
-* To erase all saved bonds, send **`u`** from the Serial Monitor.
+    * To test another keyboard, send **`p`** from the Serial Monitor to start a new 30-second scan.
+    * To erase all saved bonds, send **`u`** from the Serial Monitor.
 
 
 
@@ -164,7 +162,6 @@ void loop() {
 
     delay(10);
 }
-
 ```
 
 ---
@@ -176,10 +173,10 @@ Use the Serial Monitor output from `QuickStart` to determine if your keyboard is
 | Serial Monitor behavior | Verdict & next step |
 | --- | --- |
 | **`[State] Connected`** appears and typed characters print properly | **Compatible.** Proceed to [Step 3](#step-3-add-blekbdhost-to-your-project) to integrate `BleKbdHost` into your project. |
-| **Connects**, but symbol keys are swapped or JIS keys do not work | **Needs configuration.** Call `keyboard.setLayout(BleKbdHost::Layout::JIS)` before `begin()`, and switch multi-OS keyboards to **Windows mode**. |
+| **Connects**, but symbol keys are swapped or JIS keys don't work | **Needs configuration.** Call `keyboard.setLayout(BleKbdHost::Layout::JIS)` before `begin()`, and switch multi-OS keyboards to **Windows mode**. |
 | **`[LastError] PairingTimeout`** (never connects during the 30s scan) | **Likely incompatible.** Verify the keyboard is actively in pairing mode (blinking LED). If it still cannot be found, it is likely a **Bluetooth Classic (BR/EDR)** keyboard without BLE HOGP (`0x1812`). |
 | **`[LastError] AuthFailed`** | **Incompatible.** The keyboard requires 6-digit Passkey Entry rather than `Just Works` pairing, or still holds an old bond from another host. |
-| **`[LastError] SubscribeFailed`** or **`NoHidService`** | **Incompatible.** The peripheral does not expose standard BLE HID Input Report characteristics (`0x2A4D` / `0x2A22`). |
+| **`[LastError] SubscribeFailed`** or **`NoHidService`** | **Incompatible.** The peripheral doesn't expose standard BLE HID Input Report characteristics (`0x2A4D` / `0x2A22`). |
 | **`[State] Connected`** appears, but pressing keys prints nothing | **Likely incompatible.** The keyboard may prepend a Report ID byte (such as touchpad combo keyboards). Inspect raw packets with `setRawReportCallback()` or `M5Core2_KeyInspector` (see [Compatibility and HOGP notes](compatibility.md#inspect-unsupported-keyboards)). |
 
 ---
@@ -198,7 +195,6 @@ Add `NimBLE-Arduino` (**v2.5.2 or later**) and `BleKbdHost` to `lib_deps` in you
 lib_deps =
     h2zero/NimBLE-Arduino@^2.5.2
     tinyalg/BleKbdHost
-
 ```
 
 #### Arduino IDE
@@ -229,7 +225,7 @@ In `QuickStart`, those hooks are wired to the Serial Monitor (`'p'`, `'u'`, and 
 
 #### Keystroke input (`BleKbdHost` → Your app)
 
-* Call `pollEvent(ev)` in `loop()` to read decoded ASCII characters (`ev.ascii`), modifier keys, special keys (`ev.special`), and media keys without blocking your UI.
+* Call `pollEvent(ev)` in `loop()` to read decoded ASCII characters (`ev.ascii`), modifier keys, special keys (`ev.special`), and media keys without blocking your UI. For games or real-time controllers, call `setKeyReleaseEvents(true)` in `setup()` to also receive key-up (`ev.pressed == false`) notifications.
 
 ### 3. Minimal integration sketch
 
@@ -271,7 +267,6 @@ void loop() {
     }
     delay(10);
 }
-
 ```
 
 > **See a complete touchscreen + button UI:** Check [`examples/M5Core2_Basic`](examples.md#3-m5core2_basic) to see these same hooks wired to a status badge, countdown timer, saved device list, and physical hold-to-unpair button.
@@ -305,10 +300,10 @@ stateDiagram-v2
     WaitingReconnect --> Connecting: Bonded device wakes
     Connecting --> Connected: Paired and subscribed
     Connected --> WaitingReconnect: Disconnected / sleep
-
 ```
 
 > **Additional transitions (omitted from diagram for clarity):**
+>
 > * Calling `requestUnpair()` from any state clears all saved bonds and returns immediately to `Idle`.
 > * Calling `startPairing()` while `Connected` disconnects the current keyboard and enters `PairingScan`.
 > * If a connection attempt in `Connecting` fails on reconnect or after the pairing timer has already expired, the host returns directly to `WaitingReconnect` (if saved bonds exist) or `Idle` (if none exist).
@@ -331,7 +326,6 @@ NimBLEDevice::setSecurityInitKey(BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST
 NimBLEDevice::setSecurityRespKey(BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID);
 
 keyboard.begin("MyCustomApp", false);
-
 ```
 
 ---

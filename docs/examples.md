@@ -1,6 +1,6 @@
 # Examples
 
-The `examples/` directory contains three sample applications:
+The `examples/` directory contains four sample applications:
 
 1. **`QuickStart`:** Minimal serial output sketch for any ESP32 board with no display dependencies.
 2. **`KeyReleaseEvents`:** Serial example for any ESP32 board demonstrating opt-in key-up (`pressed == false`) events and N-key rollover tracking for games, controllers, and emulators.
@@ -11,9 +11,15 @@ The `examples/` directory contains three sample applications:
 
 ## Build and flash the examples
 
-### Option 1: Clone the repository
+### Arduino IDE (no cloning or file copying required)
 
-Clone this repository to build and flash any example without copying files. Select an environment (`quickstart`, `key_release_events`, `m5core2_basic`, or `m5core2_inspector`) from the PlatformIO status bar in VS Code, or run one of the following commands in your terminal:
+1. Install **BleKbdHost** (and its dependency **NimBLE-Arduino** v2.5.2 or later) from **Tools → Manage Libraries** (also install **M5Unified** if using an M5Stack board).
+2. Open any sample directly from **File → Examples → BleKbdHost** (`QuickStart`, `KeyReleaseEvents`, `M5Core2_Basic`, or `M5Core2_KeyInspector`).
+3. Select your ESP32 board and port, then upload the sketch.
+
+### PlatformIO — Option 1: Clone the repository
+
+Clone the repository to build and flash any example without copying files. Select an environment (`quickstart`, `key_release_events`, `m5core2_basic`, or `m5core2_inspector`) from the PlatformIO status bar in VS Code, or run one of the following commands in your terminal:
 
 ```bash
 git clone https://github.com/tinyalg/BleKbdHost.git
@@ -34,9 +40,9 @@ pio run -e m5core2_inspector -t upload
 
 > **Board selection:** The `quickstart` and `key_release_events` environments target generic `esp32dev` boards. On **M5Stack Core2**, run `pio run -e m5core2_quickstart -t upload -t monitor` so `M5Unified` initializes power management and mutes speaker noise, or try the touchscreen apps (`m5core2_basic` and `m5core2_inspector`).
 
-### Option 2: Copy into your own PlatformIO project
+### PlatformIO — Option 2: Copy into your own PlatformIO project
 
-To try an example inside a separate PlatformIO project, add the required libraries to `lib_deps` in your `platformio.ini` and copy the `.ino` sketch from the corresponding `examples/` folder into your project as `src/main.cpp`.
+To try an example inside a separate PlatformIO project, add the required libraries to `lib_deps` in your `platformio.ini` and copy the `.ino` sketch from the [GitHub `examples/` directory](https://github.com/tinyalg/BleKbdHost/tree/main/examples) (or `.pio/libdeps/<env>/BleKbdHost/examples/` after building once) into your project as `src/main.cpp`.
 
 For `QuickStart` and `KeyReleaseEvents` on a generic ESP32 board:
 
@@ -124,7 +130,6 @@ Commands: [p] Pair/Cancel  [u] Unpair  [r] Toggle Release  [l] US/JIS
 [UP  ] key=0x05 mod=0x00 special=None(0) ascii=0x00 (none)  | Held: (none)
 [DOWN] consumer=0x00EA special=VolumeDown(46) ascii=0x00 (none)  | Held: [Consumer:0x00EA]
 [UP  ] consumer=0x00EA special=VolumeDown(46) ascii=0x00 (none)  | Held: (none)
-
 ```
 
 ---
@@ -157,14 +162,14 @@ The application divides the `320x240` screen into three independent regions:
 
 | Input | Action |
 | --- | --- |
-| **Tap top status bar (`y < 30`)** | Starts a 30-second pairing scan (`startPairing(30000)`) when disconnected, or cancels an active scan (`cancelPairing()`). |
+| **Tap top status bar** | Starts a 30-second pairing scan (`startPairing(30000)`) when disconnected, or cancels an active scan (`cancelPairing()`). |
 | **Hold `BtnC` (1.5 seconds)** | Calls `requestUnpair()` to disconnect and erase all saved BLE bonds and cached NVS device names. |
 
 > **JIS keyboard users:** Uncomment `keyboard.setLayout(BleKbdHost::Layout::JIS);` in `setup()` before calling `keyboard.begin()`.
 
 ---
 
-## 3. `M5Core2_KeyInspector`
+## 4. `M5Core2_KeyInspector`
 
 Source: `examples/M5Core2_KeyInspector/M5Core2_KeyInspector.ino`
 
@@ -183,7 +188,7 @@ A diagnostic workbench designed to verify every key on US and JIS keyboards—in
 
 | Input | Action |
 | --- | --- |
-| **Tap top status bar (`y < 28`)** | Starts a 30-second pairing scan or cancels an active scan. |
+| **Tap top status bar** | Starts a 30-second pairing scan or cancels an active scan. |
 | **Tap `BtnA`** | Toggles keymap decoding at runtime between `Layout::US` and `Layout::JIS`. |
 | **Tap `BtnB`** | Clears the typing area and prints a summary of all unique unmapped keycodes and consumer codes to the Serial Monitor. |
 | **Hold `BtnC` (1.5 seconds)** | Calls `requestUnpair()` to clear all saved BLE bonds and NVS names. |

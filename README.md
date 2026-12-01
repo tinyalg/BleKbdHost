@@ -1,5 +1,12 @@
 # BleKbdHost
 
+# BleKbdHost
+
+[![Release](https://img.shields.io/github/v/release/tinyalg/BleKbdHost?label=release&style=plastic)](https://github.com/tinyalg/BleKbdHost/releases/latest)
+[![Release Date](https://img.shields.io/github/release-date/tinyalg/BleKbdHost?style=plastic)](https://github.com/tinyalg/BleKbdHost/releases/latest)
+[![Docs](https://img.shields.io/badge/docs-mkdocs-blue?style=plastic)](https://blekbdhost.tinyalg.com/)
+[![License](https://img.shields.io/github/license/tinyalg/BleKbdHost?style=plastic)](https://github.com/tinyalg/BleKbdHost/blob/main/LICENSE)
+
 **BleKbdHost** is a non-blocking **BLE HID Keyboard Host (HOGP)** library for ESP32 and M5Stack built on **NimBLE-Arduino 2.5.2**.
 
 It lets you connect Bluetooth Low Energy keyboards to your ESP32 projects in a few lines of code. You provide your own UI for pairing, using simple hooks for your buttons, LEDs, or display.

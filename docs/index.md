@@ -16,6 +16,8 @@ It lets you connect Bluetooth Low Energy keyboards to your ESP32 projects in a f
 
 - **US and JIS (Japanese) keymaps**<br>Switches keymaps at runtime between US and JIS, including JIS-specific keys (`¥`, `ろ`, `半角/全角`, `無変換`, `変換`, `カタカナ/ひらがな`, `かな`, and `英数`) and 16-bit Consumer Control media keys.
 
+- **Opt-in key release (key-up) events**<br>Supports optional key-up notifications (`setKeyReleaseEvents(true)` and `KeyEvent::pressed`) with N-key rollover tracking and automatic release on disconnect—ideal for games, emulators, and real-time controllers without breaking standard text input.
+
 ---
 
 
@@ -59,7 +61,7 @@ Before adding `BleKbdHost` to your own project, flash the **`QuickStart`** sketc
 
 - **[Examples](examples.md)** 
 
-    Build instructions, screen layouts, touch and button controls, and serial commands for `QuickStart`, `M5Core2_Basic`, and `M5Core2_KeyInspector`.
+    Build instructions, screen layouts, touch and button controls, and serial commands for `QuickStart`, `KeyReleaseEvents`, `M5Core2_Basic`, and `M5Core2_KeyInspector`.
 
 - **[API reference](api.md)** 
 

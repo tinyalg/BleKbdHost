@@ -3,8 +3,9 @@
 The `examples/` directory contains three sample applications:
 
 1. **`QuickStart`:** Minimal serial output sketch for any ESP32 board with no display dependencies.
-2. **`M5Core2_Basic`:** Practical touchscreen UI template for **M5Stack Core2** showing non-blocking pairing, an NVS saved keyboard list, and live text typing.
-3. **`M5Core2_KeyInspector`:** Hardware diagnostic and keymap verification tool for **M5Stack Core2** with live HID Usage inspection, runtime US and JIS switching, raw packet logging, and unmapped key tracking.
+2. **`KeyReleaseEvents`:** Serial example for any ESP32 board demonstrating opt-in key-up (`pressed == false`) events and N-key rollover tracking for games, controllers, and emulators.
+3. **`M5Core2_Basic`:** Practical touchscreen UI template for **M5Stack Core2** showing non-blocking pairing, an NVS saved keyboard list, and live text typing.
+4. **`M5Core2_KeyInspector`:** Hardware diagnostic and keymap verification tool for **M5Stack Core2** with live HID Usage inspection, runtime US and JIS switching, raw packet logging, and unmapped key tracking.
 
 ---
 
@@ -12,7 +13,7 @@ The `examples/` directory contains three sample applications:
 
 ### Option 1: Clone the repository
 
-Clone this repository to build and flash any example without copying files. Select an environment (`quickstart`, `m5core2_basic`, or `m5core2_inspector`) from the PlatformIO status bar in VS Code, or run one of the following commands in your terminal:
+Clone this repository to build and flash any example without copying files. Select an environment (`quickstart`, `key_release_events`, `m5core2_basic`, or `m5core2_inspector`) from the PlatformIO status bar in VS Code, or run one of the following commands in your terminal:
 
 ```bash
 git clone https://github.com/tinyalg/BleKbdHost.git
@@ -21,6 +22,9 @@ cd BleKbdHost
 # Minimal serial example (default board: esp32dev)
 pio run -e quickstart -t upload -t monitor
 
+# Key-down / key-up event tracking example (board: esp32dev)
+pio run -e key_release_events -t upload -t monitor
+
 # M5Stack Core2 touchscreen UI example
 pio run -e m5core2_basic -t upload
 
@@ -28,13 +32,13 @@ pio run -e m5core2_basic -t upload
 pio run -e m5core2_inspector -t upload
 ```
 
-> **Board selection:** The `quickstart` environment targets generic `esp32dev` boards. On **M5Stack Core2**, run `pio run -e m5core2_quickstart -t upload -t monitor` instead so `M5Unified` initializes power management and mutes speaker noise, or try the touchscreen apps (`m5core2_basic` and `m5core2_inspector`).
+> **Board selection:** The `quickstart` and `key_release_events` environments target generic `esp32dev` boards. On **M5Stack Core2**, run `pio run -e m5core2_quickstart -t upload -t monitor` so `M5Unified` initializes power management and mutes speaker noise, or try the touchscreen apps (`m5core2_basic` and `m5core2_inspector`).
 
 ### Option 2: Copy into your own PlatformIO project
 
 To try an example inside a separate PlatformIO project, add the required libraries to `lib_deps` in your `platformio.ini` and copy the `.ino` sketch from the corresponding `examples/` folder into your project as `src/main.cpp`.
 
-For `QuickStart` on a generic ESP32 board:
+For `QuickStart` and `KeyReleaseEvents` on a generic ESP32 board:
 
 ```ini
 [env:esp32dev]
@@ -44,7 +48,7 @@ framework = arduino
 monitor_speed = 115200
 lib_deps =
     h2zero/NimBLE-Arduino@^2.5.2
-    https://github.com/tinyalg/BleKbdHost.git
+    tinyalg/BleKbdHost
 ```
 
 For `M5Core2_Basic` and `M5Core2_KeyInspector` on M5Stack Core2:
@@ -58,7 +62,7 @@ monitor_speed = 115200
 lib_deps =
     m5stack/M5Unified@^0.2.29
     h2zero/NimBLE-Arduino@^2.5.2
-    https://github.com/tinyalg/BleKbdHost.git
+    tinyalg/BleKbdHost
 ```
 
 ---
@@ -87,7 +91,45 @@ Send single-character commands from the Serial Monitor (`115200` bps):
 
 ---
 
-## 2. `M5Core2_Basic`
+## 2. `KeyReleaseEvents`
+
+Source: `examples/KeyReleaseEvents/KeyReleaseEvents.ino`
+
+Demonstrates how to opt in to key-up events (`setKeyReleaseEvents(true)`) and track currently held keys in real time without interfering with standard `ev.ascii` text input.
+
+* **Unified event queue:** Processes both key-down (`ev.pressed == true`) and key-up (`ev.pressed == false`) events in order through `pollEvent()`.
+* **Safe coexistence with text input:** Because key-up events always set `ev.ascii = 0` (including `Enter`, `Backspace`, and `Tab`), code checking `ev.ascii != 0` never prints characters twice.
+* **Physical key tracking (`HeldKeyTracker`):** Matches released keys by `ev.keycode` (standard keys) or `ev.consumerCode` (media keys) rather than `ev.ascii`, handling N-key rollover, mid-press `Shift` changes, and synthetic release events on BLE disconnect.
+
+### Serial commands
+
+Send single-character commands from the Serial Monitor (`115200` bps):
+
+| Command | Action |
+| --- | --- |
+| **`p`** | Starts a 30-second pairing scan or cancels an active scan. |
+| **`u`** | Calls `requestUnpair()` to disconnect and erase all saved BLE bonds and cached NVS device names. |
+| **`r`** | Toggles `setKeyReleaseEvents(true / false)` at runtime to compare default vs. key-release behavior. |
+| **`l`** | Toggles keymap decoding at runtime between `Layout::US` and `Layout::JIS`. |
+
+### Serial Monitor output
+
+```text
+=== BleKbdHost KeyReleaseEvents Example ===
+Commands: [p] Pair/Cancel  [u] Unpair  [r] Toggle Release  [l] US/JIS
+[State] Connected to: BT5 Keyboard (Saved: 1)
+[DOWN] key=0x04 mod=0x00 special=None(0) ascii=0x61 ('a')   | Held: [0x04]
+[DOWN] key=0x05 mod=0x00 special=None(0) ascii=0x62 ('b')   | Held: [0x04 0x05]
+[UP  ] key=0x04 mod=0x00 special=None(0) ascii=0x00 (none)  | Held: [0x05]
+[UP  ] key=0x05 mod=0x00 special=None(0) ascii=0x00 (none)  | Held: (none)
+[DOWN] consumer=0x00EA special=VolumeDown(46) ascii=0x00 (none)  | Held: [Consumer:0x00EA]
+[UP  ] consumer=0x00EA special=VolumeDown(46) ascii=0x00 (none)  | Held: (none)
+
+```
+
+---
+
+## 3. `M5Core2_Basic`
 
 Source: `examples/M5Core2_Basic/M5Core2_Basic.ino`
 

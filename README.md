@@ -16,6 +16,8 @@ It lets you connect Bluetooth Low Energy keyboards to your ESP32 projects in a f
 
 - **US and JIS (Japanese) keymaps**<br>Switches keymaps at runtime between US and JIS, including JIS-specific keys (`¥`, `ろ`, `半角/全角`, `無変換`, `変換`, `カタカナ/ひらがな`, `かな`, and `英数`) and 16-bit Consumer Control media keys.
 
+- **Opt-in key release (key-up) events**<br>Supports optional key-up notifications (`setKeyReleaseEvents(true)` and `KeyEvent::pressed`) with N-key rollover tracking and automatic release on disconnect—ideal for games, emulators, and real-time controllers without breaking standard text input.
+
 ---
 
 ## Will my keyboard work?
@@ -45,25 +47,25 @@ Because Bluetooth keyboards vary widely in pairing security and HID report forma
 
 Before adding `BleKbdHost` to your own project, flash the **`QuickStart`** sketch to check whether your keyboard pairs, types, and reconnects properly:
 
-👉 **[Get started & test your keyboard (`docs/getting-started.md`)](docs/getting-started.md)**
+👉 **[Get started & test your keyboard](https://blekbdhost.tinyalg.com/getting-started/)**
 
 ---
 
 ## Documentation
 
-- **[Get started](docs/getting-started.md)** 
+- **[Get started](https://blekbdhost.tinyalg.com/getting-started/)** 
 
     Flash `QuickStart`, test your keyboard compatibility, and add the library to your project.
 
-- **[Examples](docs/examples.md)** 
+- **[Examples](https://blekbdhost.tinyalg.com/examples/)** 
 
-    Build instructions, screen layouts, touch and button controls, and serial commands for `QuickStart`, `M5Core2_Basic`, and `M5Core2_KeyInspector`.
+    Build instructions, screen layouts, touch and button controls, and serial commands for `QuickStart`, `KeyReleaseEvents`, `M5Core2_Basic`, and `M5Core2_KeyInspector`.
 
-- **[API reference](docs/api.md)** 
+- **[API reference](https://blekbdhost.tinyalg.com/api/)** 
 
     Class methods, `KeyEvent` and `PairedDevice` structs, `SpecialKey` values, JIS character notes, and debug logging.
 
-- **[Compatibility and HOGP notes](docs/compatibility.md)** 
+- **[Compatibility and HOGP notes](https://blekbdhost.tinyalg.com/compatibility/)** 
 
     Tested hardware and keyboards, HOGP protocol details, multi-OS keyboard mode tips, limitations, and raw report inspection.
 

@@ -180,7 +180,7 @@ Use the Serial Monitor output from `QuickStart` to determine if your keyboard is
 | **`[LastError] PairingTimeout`** (never connects during the 30s scan) | **Likely incompatible.** Verify the keyboard is actively in pairing mode (blinking LED). If it still cannot be found, it is likely a **Bluetooth Classic (BR/EDR)** keyboard without BLE HOGP (`0x1812`). |
 | **`[LastError] AuthFailed`** | **Incompatible.** The keyboard requires 6-digit Passkey Entry rather than `Just Works` pairing, or still holds an old bond from another host. |
 | **`[LastError] SubscribeFailed`** or **`NoHidService`** | **Incompatible.** The peripheral does not expose standard BLE HID Input Report characteristics (`0x2A4D` / `0x2A22`). |
-| **`[State] Connected`** appears, but pressing keys prints nothing | **Likely incompatible.** The keyboard may prepend a Report ID byte (such as touchpad combo keyboards). Inspect raw packets with `setRawReportCallback()` or `M5Core2_KeyInspector` (see [Compatibility and HOGP notes](#inspect-unsupported-keyboards)). |
+| **`[State] Connected`** appears, but pressing keys prints nothing | **Likely incompatible.** The keyboard may prepend a Report ID byte (such as touchpad combo keyboards). Inspect raw packets with `setRawReportCallback()` or `M5Core2_KeyInspector` (see [Compatibility and HOGP notes](compatibility.md#inspect-unsupported-keyboards)). |
 
 ---
 
@@ -197,7 +197,7 @@ Add `NimBLE-Arduino` (**v2.5.2 or later**) and `BleKbdHost` to `lib_deps` in you
 ```ini
 lib_deps =
     h2zero/NimBLE-Arduino@^2.5.2
-    https://github.com/tinyalg/BleKbdHost.git
+    tinyalg/BleKbdHost
 
 ```
 
@@ -274,7 +274,7 @@ void loop() {
 
 ```
 
-> **See a complete touchscreen + button UI:** Check [`examples/M5Core2_Basic`](https://www.google.com/search?q=examples.md%232-m5core2_basic) to see these same hooks wired to a status badge, countdown timer, saved device list, and physical hold-to-unpair button.
+> **See a complete touchscreen + button UI:** Check [`examples/M5Core2_Basic`](examples.md#3-m5core2_basic) to see these same hooks wired to a status badge, countdown timer, saved device list, and physical hold-to-unpair button.
 
 ---
 
@@ -338,9 +338,10 @@ keyboard.begin("MyCustomApp", false);
 
 ## Included examples
 
-The `examples/` directory provides three sketches:
+The `examples/` directory provides four sketches:
 
 - **`examples/QuickStart`:** Minimal serial monitor sketch for any ESP32 board with no display dependencies.
+- **`examples/KeyReleaseEvents`:** Serial monitor sketch demonstrating opt-in key-up (`ev.pressed == false`) events and held-key tracking.
 - **`examples/M5Core2_Basic`:** Touchscreen UI demonstration for M5Stack Core2 with connection state badges, pairing and unpairing controls, a saved device list from NVS, and a live text input area.
 - **`examples/M5Core2_KeyInspector`:** Diagnostic utility for M5Stack Core2 that logs raw HID report packets alongside decoded `KeyEvent` fields, with runtime `US` and `JIS` layout switching.
 

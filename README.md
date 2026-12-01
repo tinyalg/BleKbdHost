@@ -1,7 +1,5 @@
 # BleKbdHost
 
-# BleKbdHost
-
 [![Release](https://img.shields.io/github/v/release/tinyalg/BleKbdHost?label=release&style=plastic)](https://github.com/tinyalg/BleKbdHost/releases/latest)
 [![Release Date](https://img.shields.io/github/release-date/tinyalg/BleKbdHost?style=plastic)](https://github.com/tinyalg/BleKbdHost/releases/latest)
 [![Docs](https://img.shields.io/badge/docs-mkdocs-blue?style=plastic)](https://blekbdhost.tinyalg.com/)

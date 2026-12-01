@@ -35,8 +35,10 @@ All pairing and connection methods are **non-blocking**. They signal the backgro
 
 | Method | Description |
 | --- | --- |
-| `bool pollEvent(KeyEvent& outEvent)` | Pops the next key-down or media press event from the internal queue. Returns `false` when the queue is empty. Key release reports don't generate events. |
-| `char readChar()` | Consumes queued events until it finds one with `ascii != 0`, discarding non-printable events. Returns `0` if none are available. |
+| `bool pollEvent(KeyEvent& outEvent)` | Pops the next key or media event from the internal queue. Returns `false` when the queue is empty. By default, only key-down (`pressed == true`) events are queued; call `setKeyReleaseEvents(true)` to also receive key-up (`pressed == false`) events. |
+| `char readChar()` | Consumes queued events until it finds one with `ascii != 0`, discarding non-printable and key-release events. Returns `0` if none are available. |
+| `void setKeyReleaseEvents(bool enable)` | Enables (`true`) or disables (`false`, default) key-up events. When `true`, releasing a standard or Consumer Control key queues a `KeyEvent` with `pressed = false` and `ascii = 0`. (If BLE disconnects while keys are held, synthetic release events with `modifier = 0` are also queued.) |
+| `bool getKeyReleaseEvents() const` | Returns `true` if key-release events are enabled. |
 | `bool sendLedReport(uint8_t ledMask)` | Writes a 1-byte LED output report to Boot Keyboard Output (`0x2A32`). Bit 0 (`0x01`): NumLock, Bit 1 (`0x02`): CapsLock, Bit 2 (`0x04`): ScrollLock. Returns `true` if the write succeeds, or `false` if disconnected or unsupported by the keyboard. |
 | `void setLayout(Layout layout)` | Switches keymap decoding at runtime between `Layout::US` (default) and `Layout::JIS`. |
 | `Layout getLayout() const` | Returns the active keymap layout. |
@@ -50,11 +52,12 @@ All pairing and connection methods are **non-blocking**. They signal the backgro
 
 ```cpp
 struct KeyEvent {
-    char ascii;            // Decoded ASCII character (0 for non-printable/special/media keys)
+    char ascii;            // Decoded ASCII character on key-down (always 0 on key-up or non-printable/media keys)
     uint8_t keycode;       // Raw HID Usage ID (Page 0x07; 0 for consumer events)
     uint8_t modifier;      // Raw HID modifier bitmask
     SpecialKey special;    // Decoded special or media key enum (SpecialKey::None if unmapped)
     uint16_t consumerCode; // Raw 16-bit HID Consumer Usage ID (Page 0x0C; 0 for standard keys)
+    bool pressed;          // True for key-down / press, false for key-up / release
 
     bool shiftPressed() const; // Left (0x02) or Right (0x20) Shift
     bool ctrlPressed()  const; // Left (0x01) or Right (0x10) Ctrl
@@ -64,7 +67,9 @@ struct KeyEvent {
 };
 ```
 
-> **Control keys:** `Enter` (`'\n'`), `Backspace` (`'\b'`), and `Tab` (`'\t'`) populate **both** `ev.special` and `ev.ascii`. All other `SpecialKey` items set `ev.ascii = 0`.
+> **Control keys (`Enter`, `Backspace`, `Tab`):** Always populate `ev.special` on both key-down and key-up. On key-down (`pressed == true`), they also set `ev.ascii` (`'\n'`, `'\b'`, `'\t'`); on key-up (`pressed == false`), `ev.ascii` is `0`. All other `SpecialKey` items always set `ev.ascii = 0`.
+>
+> **Key release events:** Disabled by default (`setKeyReleaseEvents(false)`). When enabled, releasing a key queues an event with `ev.pressed = false` and **`ev.ascii = 0`** for all keys, while preserving `ev.keycode`, `ev.special`, and `ev.consumerCode` to identify which key was released. Standalone modifier changes (`Shift`, `Ctrl`, `Alt`, `GUI` pressed or released alone) don't generate events.
 
 ### `BleKbdHost::PairedDevice`
 

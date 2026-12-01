@@ -35,6 +35,11 @@
             "name": "M5Core2_KeyInspector",
             "base": "examples/M5Core2_KeyInspector",
             "files": ["M5Core2_KeyInspector.ino"]
+        },
+        {
+            "name": "KeyReleaseEvents",
+            "base": "examples/KeyReleaseEvents",
+            "files": ["KeyReleaseEvents.ino"]
         }
     ],
     "export": {

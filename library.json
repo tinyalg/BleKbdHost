@@ -40,6 +40,11 @@
             "name": "KeyReleaseEvents",
             "base": "examples/KeyReleaseEvents",
             "files": ["KeyReleaseEvents.ino"]
+        },
+        {
+            "name": "ScreenWithoutTouch",
+            "base": "examples/ScreenWithoutTouch",
+            "files": ["ScreenWithoutTouch.ino"]
         }
     ],
     "export": {

@@ -1,6 +1,6 @@
 site_name: BleKbdHost
 site_url: https://blekbdhost.tinyalg.com/
-site_description: Non-blocking BLE HID Keyboard Host (HOGP) library for ESP32 / M5Stack
+site_description: "Connect external BLE HID keyboards to ESP32, M5Stack, and M5StickC. Non-blocking HOGP Central/Host library with NVS auto-reconnect and US/JIS keymaps."
 repo_url: https://github.com/tinyalg/BleKbdHost
 edit_uri: ""
 
@@ -13,6 +13,7 @@ nav:
   - Examples: examples.md
   - API reference: api.md
   - Compatibility and HOGP notes: compatibility.md
+  - Design notes: design.md
 
 markdown_extensions:
   - pymdownx.superfences:

@@ -1,0 +1,106 @@
+name: Release Publish
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  platformio-verify:
+    name: PlatformIO Pack & Verify
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.x"
+          cache: "pip"
+
+      - name: Install PlatformIO Core
+        run: pip install --upgrade platformio
+
+      - name: Pack library with pio pkg pack
+        run: |
+          mkdir -p /tmp/pio-pkg
+          pio pkg pack -o /tmp/pio-pkg
+
+      - name: Verify versions and archive contents
+        id: verify
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || '' }}
+        run: |
+          python3 scripts/verify_package.py \
+            --archive-dir /tmp/pio-pkg \
+            --expected-tag "$RELEASE_TAG" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Upload verified package artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: pio-verified-package
+          path: ${{ steps.verify.outputs.archive }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  platformio-publish:
+    name: Publish to PlatformIO Registry
+    needs: platformio-verify
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: platformio-registry
+    steps:
+      - name: Download verified package artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: pio-verified-package
+          path: /tmp/pio-pkg
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.x"
+          cache: "pip"
+
+      - name: Install PlatformIO Core
+        run: pip install --upgrade platformio
+
+      - name: Publish to PlatformIO Registry
+        env:
+          PLATFORMIO_AUTH_TOKEN: ${{ secrets.PLATFORMIO_AUTH_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ -z "$PLATFORMIO_AUTH_TOKEN" ]; then
+            echo "ERROR: PLATFORMIO_AUTH_TOKEN secret is not set." >&2
+            exit 1
+          fi
+          shopt -s nullglob
+          archives=(/tmp/pio-pkg/*.tar.gz)
+          if [ "${#archives[@]}" -ne 1 ]; then
+            echo "ERROR: Expected exactly 1 .tar.gz, found ${#archives[@]}" >&2
+            exit 1
+          fi
+
+          if [ "$EVENT_NAME" != "release" ]; then
+            echo "=== DRY RUN MODE (triggered by $EVENT_NAME) ==="
+            echo "Downloaded verified artifact: ${archives[0]}"
+            tar -tzf "${archives[0]}"
+            echo "Verifying PLATFORMIO_AUTH_TOKEN and organization access..."
+            pio account show --json-output >/dev/null
+            pio org list
+            echo "Dry run passed. Skipping 'pio pkg publish'."
+            exit 0
+          fi
+
+          pio pkg publish --owner tinyalg --no-interactive "${archives[0]}"

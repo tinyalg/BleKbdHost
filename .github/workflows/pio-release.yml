@@ -1,4 +1,4 @@
-name: Release Publish
+name: Publish PlatformIO
 
 on:
   release:
@@ -24,7 +24,6 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: "3.x"
-          cache: "pip"
 
       - name: Install PlatformIO Core
         run: pip install --upgrade platformio
@@ -71,15 +70,14 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: "3.x"
-          cache: "pip"
 
       - name: Install PlatformIO Core
         run: pip install --upgrade platformio
 
-      - name: Publish to PlatformIO Registry
+      - name: Dry run check (non-release events)
+        if: ${{ github.event_name != 'release' }}
         env:
           PLATFORMIO_AUTH_TOKEN: ${{ secrets.PLATFORMIO_AUTH_TOKEN }}
-          EVENT_NAME: ${{ github.event_name }}
         run: |
           if [ -z "$PLATFORMIO_AUTH_TOKEN" ]; then
             echo "ERROR: PLATFORMIO_AUTH_TOKEN secret is not set." >&2
@@ -91,16 +89,25 @@ jobs:
             echo "ERROR: Expected exactly 1 .tar.gz, found ${#archives[@]}" >&2
             exit 1
           fi
+          echo "=== DRY RUN MODE (triggered by ${{ github.event_name }}) ==="
+          tar -tzf "${archives[0]}"
+          pio account show --json-output >/dev/null
+          python3 -c 'import json, subprocess, sys; out = subprocess.check_output(["pio", "org", "list", "--json-output"], text=True); orgs = [o.get("orgname") for o in json.loads(out)]; print("Accessible orgs:", orgs); sys.exit(0 if "tinyalg" in orgs else "ERROR: no access to tinyalg")'
+          echo "Dry run passed."
 
-          if [ "$EVENT_NAME" != "release" ]; then
-            echo "=== DRY RUN MODE (triggered by $EVENT_NAME) ==="
-            echo "Downloaded verified artifact: ${archives[0]}"
-            tar -tzf "${archives[0]}"
-            echo "Verifying PLATFORMIO_AUTH_TOKEN and organization access..."
-            pio account show --json-output >/dev/null
-            pio org list
-            echo "Dry run passed. Skipping 'pio pkg publish'."
-            exit 0
+      - name: Publish to PlatformIO Registry
+        if: ${{ github.event_name == 'release' }}
+        env:
+          PLATFORMIO_AUTH_TOKEN: ${{ secrets.PLATFORMIO_AUTH_TOKEN }}
+        run: |
+          if [ -z "$PLATFORMIO_AUTH_TOKEN" ]; then
+            echo "ERROR: PLATFORMIO_AUTH_TOKEN secret is not set." >&2
+            exit 1
           fi
-
+          shopt -s nullglob
+          archives=(/tmp/pio-pkg/*.tar.gz)
+          if [ "${#archives[@]}" -ne 1 ]; then
+            echo "ERROR: Expected exactly 1 .tar.gz, found ${#archives[@]}" >&2
+            exit 1
+          fi
           pio pkg publish --owner tinyalg --no-interactive "${archives[0]}"

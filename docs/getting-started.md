@@ -181,6 +181,7 @@ Use the Serial Monitor output from `QuickStart` to determine if your keyboard is
 | **`[LastError] AuthFailed`** | **Incompatible.** The keyboard requires 6-digit Passkey Entry rather than `Just Works` pairing, or still holds an old bond from another host. |
 | **`[LastError] SubscribeFailed`** or **`NoHidService`** | **Incompatible.** The peripheral doesn't expose standard BLE HID Input Report characteristics (`0x2A4D` / `0x2A22`). |
 | **`[State] Connected`** appears, but pressing keys prints nothing | **Likely incompatible.** The keyboard may prepend a Report ID byte (such as touchpad combo keyboards). Inspect raw packets with `setRawReportCallback()` or `M5Core2_KeyInspector` (see [Compatibility and HOGP notes](compatibility.md#inspect-unsupported-keyboards)). |
+| Stays in **`[State] WaitingReconnect`** and ignores key presses | **Keyboard paired to another host.** If you connected the keyboard to a PC/phone since pairing, switch back to the ESP32 channel (multi-host keyboards) or put the keyboard into pairing mode and press **`p`** (`startPairing()`) to re-pair. |
 
 ---
 

@@ -1,9 +1,8 @@
 name: Sync Arduino Mirror
 
 on:
-  push:
-    tags:
-      - "v*"
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       tag:
@@ -17,13 +16,36 @@ permissions:
 jobs:
   sync:
     name: Sync to BleKbdHost-Arduino
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.release.prerelease }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Checkout source tag
         uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ inputs.tag || github.event.release.tag_name }}
+
+      - name: Verify tag and library.properties version
+        env:
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
+        run: |
+          python3 - "$TAG" <<'EOF'
+          import configparser, re, sys
+
+          tag = sys.argv[1].strip()
+          if not re.fullmatch(r"v\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?", tag):
+              sys.exit(f"ERROR: Tag must start with 'v' and follow SemVer (e.g. v0.3.1), got: {tag!r}")
+
+          cp = configparser.ConfigParser(interpolation=None)
+          with open("library.properties", encoding="utf-8") as f:
+              cp.read_string("[root]\n" + f.read())
+          ard_ver = cp["root"]["version"].strip()
+
+          if tag.removeprefix("v") != ard_ver:
+              sys.exit(f"ERROR: Tag ({tag}) != library.properties version ({ard_ver})")
+
+          print(f"OK: Tag ({tag}) matches library.properties ({ard_ver})")
+          EOF
 
       - name: Generate GitHub App token
         id: app-token
@@ -37,9 +59,14 @@ jobs:
 
       - name: Stage clean distribution repository
         env:
-          TAG: ${{ inputs.tag || github.ref_name }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
           APP_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
+          if [ -z "$TAG" ]; then
+            echo "ERROR: Tag is empty." >&2
+            exit 1
+          fi
+
           git clone "https://x-access-token:${APP_TOKEN}@github.com/tinyalg/BleKbdHost-Arduino.git" /tmp/arduino-dist
 
           if git -C /tmp/arduino-dist rev-parse --verify origin/main >/dev/null 2>&1; then
@@ -90,7 +117,7 @@ jobs:
 
       - name: Push main branch and tag to mirror
         env:
-          TAG: ${{ inputs.tag || github.ref_name }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
         run: |
           git -C /tmp/arduino-dist push origin main
           git -C /tmp/arduino-dist push origin "${TAG}"

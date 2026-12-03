@@ -58,7 +58,8 @@ jobs:
           import configparser, glob, json, pathlib, sys, tarfile
 
           with open("library.json", encoding="utf-8") as f:
-              pio_ver = json.load(f)["version"].strip()
+              pio_meta = json.load(f)
+          pio_ver = pio_meta["version"].strip()
 
           cp = configparser.ConfigParser(interpolation=None)
           with open("library.properties", encoding="utf-8") as f:
@@ -74,34 +75,68 @@ jobs:
               sys.exit("ERROR: No archive created by pio pkg pack")
 
           with tarfile.open(archives[0], "r:gz") as tar:
-              files = {m.name.lstrip("./") for m in tar.getmembers() if m.isfile()}
+              # 先頭の "./" を正規化しつつ、".DS_Store" などの先頭ドットは保持する
+              files = {
+                  pathlib.PurePosixPath(m.name).as_posix().lstrip("/")
+                  for m in tar.getmembers()
+                  if m.isfile()
+              }
 
           print("Packed files:")
           for name in sorted(files):
               print(f"  {name}")
 
-          required = [
+          # 1. library.json の examples 定義から許可・必須のサンプル一覧を生成
+          example_files = set()
+          for ex in pio_meta.get("examples", []):
+              base = pathlib.PurePosixPath(ex["base"]).as_posix().strip("/")
+              for fname in ex.get("files", []):
+                  example_files.add(f"{base}/{fname.lstrip('/')}")
+
+          # 2. 必須ファイルの存在チェック
+          required_files = {
               "library.json",
               "library.properties",
+              "README.md",
+              "LICENSE",
               "src/BleKbdHost.h",
               "src/BleKbdHost.cpp",
-              "examples/QuickStart/QuickStart.ino",
-              "examples/M5Core2_Basic/M5Core2_Basic.ino",
-              "examples/M5Core2_KeyInspector/M5Core2_KeyInspector.ino",
-          ]
-          missing = [r for r in required if not any(f == r or f.endswith("/" + r) for f in files)]
+          } | example_files
+
+          missing = sorted(required_files - files)
           if missing:
               sys.exit(f"ERROR: Missing required files in package: {missing}")
 
-          forbidden_dirs = {".github", ".pio", ".venv", ".vale", "docs", "site", "test", "scripts"}
-          forbidden_files = {"platformio.ini", "mkdocs.yml", "mkdocs.prod.yml"}
-          leaked = [
-              f for f in files
-              if forbidden_dirs.intersection(pathlib.PurePosixPath(f).parts)
-              or pathlib.PurePosixPath(f).name in forbidden_files
-          ]
-          if leaked:
-              sys.exit(f"ERROR: Excluded files leaked into package: {sorted(leaked)}")
+          # 3. 許可リスト外のファイル混入チェック
+          allowed_root_files = {
+              "library.json",
+              "library.properties",
+              "README.md",
+              "LICENSE",
+          }
+          allowed_src_exts = {".h", ".hpp", ".c", ".cpp", ".ipp", ".tpp"}
+
+          unexpected = []
+          for f in sorted(files):
+              p = pathlib.PurePosixPath(f)
+              parts = p.parts
+
+              if any(part.startswith(".") for part in parts):
+                  unexpected.append(f)
+              elif len(parts) == 1:
+                  if parts[0] not in allowed_root_files:
+                      unexpected.append(f)
+              elif parts[0] == "src":
+                  if p.suffix.lower() not in allowed_src_exts:
+                      unexpected.append(f)
+              elif parts[0] == "examples":
+                  if f not in example_files:
+                      unexpected.append(f)
+              else:
+                  unexpected.append(f)
+
+          if unexpected:
+              sys.exit(f"ERROR: Unexpected files in package: {unexpected}")
 
           print("OK: Archive contents verified.")
           EOF

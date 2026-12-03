@@ -62,19 +62,13 @@
         }
     ],
     "export": {
-        "exclude": [
-            "docs",
-            "site",
-            "test",
-            "scripts",
-            "mkdocs*.yml",
-            "platformio.ini",
-            ".github",
-            ".pio",
-            ".venv",
-            ".vale",
-            ".vale.ini",
-            ".gitignore"
+        "include": [
+            "src",
+            "examples",
+            "library.json",
+            "library.properties",
+            "README.md",
+            "LICENSE"
         ]
     }
 }

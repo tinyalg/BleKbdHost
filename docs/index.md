@@ -1,8 +1,8 @@
 # BleKbdHost
 
-**BleKbdHost** is a non-blocking **BLE HID Keyboard Host (HOGP)** library for ESP32 and M5Stack built on **NimBLE-Arduino**.
+**BleKbdHost** is a non-blocking **BLE HID Keyboard Host / Central (HOGP)** library for ESP32 and M5Stack built on **NimBLE-Arduino**.
 
-It lets you connect Bluetooth Low Energy keyboards to your ESP32 projects in a few lines of code. You provide your own UI for pairing, using simple hooks for your buttons, LEDs, or display.
+It lets you connect external Bluetooth Low Energy keyboards to your ESP32, M5Stack, and M5StickC projects in a few lines of code. You provide your own UI for pairing, using simple hooks for your buttons, LEDs, or display.
 
 ## Key features
 
@@ -61,7 +61,7 @@ Before adding `BleKbdHost` to your own project, flash the **`QuickStart`** sketc
 
 - **[Examples](examples.md)** 
 
-    Build instructions, screen layouts, touch and button controls, and serial commands for `QuickStart`, `KeyReleaseEvents`, `M5Core2_Basic`, and `M5Core2_KeyInspector`.
+    Build instructions, screen layouts, touch and button controls, and serial commands for `QuickStart`, `ScreenWithoutTouch`, `M5Core2_Basic`, `M5Core2_KeyInspector`, and `KeyReleaseEvents`.
 
 - **[API reference](api.md)** 
 
@@ -70,6 +70,10 @@ Before adding `BleKbdHost` to your own project, flash the **`QuickStart`** sketc
 - **[Compatibility and HOGP notes](compatibility.md)** 
 
     Tested hardware and keyboards, HOGP protocol details, multi-OS keyboard mode tips, limitations, and raw report inspection.
+
+- **[Design notes](design.md)**
+
+    Architecture overview with NimBLE-Arduino, connection sequence, low-power scan strategy, and UI design decisions.
 
 ## License
 

@@ -5,7 +5,7 @@ Before integrating `BleKbdHost` into your own project, test your Bluetooth keybo
 
 ## Requirements
 
-- **Hardware:** ESP32-based board (such as generic ESP32 or M5Stack Core2)
+- **Hardware:** ESP32-based board (such as generic ESP32, M5StickC Plus, or M5Stack Core2)
 - **Framework:** Arduino for ESP32 (`esp32` v3.3.12 or later)
 - **Dependencies:** `h2zero/NimBLE-Arduino` **v2.5.2 or later** (and `M5Unified` v0.2.29 or later on M5Stack boards)
 
@@ -25,7 +25,10 @@ cd BleKbdHost
 pio run -e quickstart -t upload -t monitor
 ```
 
-> **M5Stack Core2 users:** Run `pio run -e m5core2_quickstart -t upload -t monitor` instead so `M5Unified` initializes power management and mutes speaker noise.
+> **M5Stack / M5StickC users:** Replace `quickstart` with the environment for your board so `M5Unified` initializes power management and mutes speaker noise:
+> - **M5StickC / Plus:** `m5stickc_quickstart`
+> - **M5Stack Basic / Gray / Fire:** `m5core_quickstart`
+> - **M5Stack Core2:** `m5core2_quickstart`
 
 #### Using Arduino IDE
 
@@ -269,7 +272,9 @@ void loop() {
 }
 ```
 
-> **See a complete touchscreen + button UI:** Check [`examples/M5Core2_Basic`](examples.md#3-m5core2_basic) to see these same hooks wired to a status badge, countdown timer, saved device list, and physical hold-to-unpair button.
+> **See complete display UI examples:**
+> - **Non-touch screens (M5StickC / Basic):** Check [`examples/ScreenWithoutTouch`](examples.md#2-screenwithouttouch) to see USB Serial provisioning combined with a standalone status badge and display output.
+> - **Touchscreens (M5Stack Core2):** Check [`examples/M5Core2_Basic`](examples.md#3-m5core2_basic) to see these hooks wired to touch controls, a countdown timer, a saved device list, and a physical hold-to-unpair button.
 
 ---
 
@@ -281,6 +286,7 @@ void loop() {
 2. **`PairingScan`:** Starts when you call `startPairing(timeoutMs)`. The host actively scans for peripherals advertising the BLE HID Service (`0x1812`). If the timeout expires or you call `cancelPairing()`, the host returns to `WaitingReconnect` (if saved bonds exist) or `Idle` (if none exist).
 3. **`Connecting`:** Starts when the scan finds a target keyboard. The host verifies the HID service, establishes `Just Works` encryption and bonding, reads the Report Map, switches to Report Mode, subscribes to input reports, and then caches the resolved device name in NVS. If subscription fails during a new pairing, the temporary bond is automatically rolled back.
 4. **`Connected`:** Ready to receive keystrokes and Consumer Control events through `pollEvent()` or `readChar()`.
+
 5. **`WaitingReconnect`:** The host enters this state at boot if saved bonds exist, or whenever a bonded keyboard disconnects (such as during power-saving sleep). It watches for bonded addresses—including RPA-resolved addresses—and reconnects without re-pairing when you press a key to wake the keyboard.
 
 ```mermaid
@@ -332,11 +338,12 @@ keyboard.begin("MyCustomApp", false);
 
 ## Included examples
 
-The `examples/` directory provides four sketches:
+The `examples/` directory provides five sketches:
 
 - **`examples/QuickStart`:** Minimal serial monitor sketch for any ESP32 board with no display dependencies.
-- **`examples/KeyReleaseEvents`:** Serial monitor sketch demonstrating opt-in key-up (`ev.pressed == false`) events and held-key tracking.
+- **`examples/ScreenWithoutTouch`:** Standalone display sketch for non-touch M5Stack boards (such as M5StickC Plus and M5Stack Basic)—pair in advance over USB Serial, then unplug the cable and type onto the screen with a color connection badge.
 - **`examples/M5Core2_Basic`:** Touchscreen UI demonstration for M5Stack Core2 with connection state badges, pairing and unpairing controls, a saved device list from NVS, and a live text input area.
 - **`examples/M5Core2_KeyInspector`:** Diagnostic utility for M5Stack Core2 that logs raw HID report packets alongside decoded `KeyEvent` fields, with runtime `US` and `JIS` layout switching.
+- **`examples/KeyReleaseEvents`:** Serial monitor sketch demonstrating opt-in key-up (`ev.pressed == false`) events and held-key tracking.
 
 See [Examples](examples.md) for setup details, screen layouts, and controls.

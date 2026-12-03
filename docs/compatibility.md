@@ -4,9 +4,15 @@
 
 ### Tested ESP32 boards
 
-- **HiLetgo ESP32 NodeMCU development board:** Generic `esp32dev` board equipped with an ESP32-WROOM-32D module.
-- **M5Stack Core2 For AWS:** M5Stack Core2 main control unit paired with the M5GO-Bottom For AWS expansion base.
+Primary development and test target:
 
+- **M5Stack Core2 For AWS:** M5Stack Core2 main control unit paired with the M5GO-Bottom For AWS expansion base (320×240 touchscreen UI).
+
+Additionally verified on:
+
+- **M5StickC Plus:** Compact non-touch unit equipped with an ESP32-PICO-D4 module and a 1.14" (135×240) LCD.
+- **M5Stack Gray:** Classic non-touch M5Stack Core unit equipped with a 2.0" (320×240) LCD and three physical buttons.
+- **HiLetgo ESP32 NodeMCU development board:** Generic `esp32dev` board equipped with an ESP32-WROOM-32D module (serial-only / headless).
 
 ### Tested BLE keyboards
 

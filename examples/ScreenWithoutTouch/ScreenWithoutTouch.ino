@@ -1,12 +1,41 @@
-// Uncomment the next line on M5Stack Core2 in Arduino IDE to initialize power management:
-// #define USE_M5UNIFIED
-#ifdef USE_M5UNIFIED
+// Example for non-touch M5Stack boards (M5StickC, M5StickC Plus, M5Stack Basic/Gray/Fire)
+// // Pair/unpair or switch layout via USB Serial ('p' / 'u' / 'l'), then use standalone with on-screen status badge.
+
 #include <M5Unified.h>
-#endif
 #include <Arduino.h>
 #include "BleKbdHost.h"
 
 BleKbdHost keyboard;
+
+void drawKeyboardBadge(BleKbdHost::State state) {
+    int curX = M5.Display.getCursorX();
+    int curY = M5.Display.getCursorY();
+    
+    uint16_t bgColor = TFT_DARKGREY;
+    
+    switch (state) {
+    case BleKbdHost::State::Idle:
+        bgColor = TFT_LIGHTGREY;
+        break;
+    case BleKbdHost::State::WaitingReconnect:
+        bgColor = TFT_BLUE;
+        break;
+    case BleKbdHost::State::PairingScan:
+        bgColor = TFT_ORANGE;
+        break;
+    case BleKbdHost::State::Connecting:
+        bgColor = TFT_YELLOW;
+        break;
+    case BleKbdHost::State::Connected:
+        bgColor = TFT_GREEN;
+        break;
+    }
+
+    M5.Display.fillRect(0, 0, 26, 26, bgColor);
+
+    M5.Display.setTextColor(TFT_GREEN, TFT_BLACK);
+    M5.Display.setCursor(curX, (curY < 30) ? 30 : curY);
+}
 
 const char* errorToString(BleKbdHost::Error err) {
     switch (err) {
@@ -66,20 +95,16 @@ void printState(BleKbdHost::State state) {
 }
 
 void setup() {
-#ifdef USE_M5UNIFIED
-    // Initialize power management (mutes speaker noise on Core2) and show banner
     auto cfg = M5.config();
     M5.begin(cfg);
     M5.Display.setTextSize(2);
+    M5.Display.setCursor(0, 30);
     M5.Display.println("BleKbdHost");
-    M5.Display.println("QuickStart\n");
-    M5.Display.println("Open Serial Monitor");
-    M5.Display.println("(115200 bps)");
-#endif
 
     Serial.begin(115200);
     delay(200);
-    Serial.println("\n=== BleKbdHost QuickStart ===");
+    Serial.println("\n=== BleKbdHost ScreenWithoutTouch Example ===");
+    Serial.println("Commands: [p] Pair/Cancel  [u] Unpair  [l] US/JIS");
 
     // Optional: Use Japanese (JIS) layout instead of default US layout
     // keyboard.setLayout(BleKbdHost::Layout::JIS);
@@ -95,7 +120,7 @@ void setup() {
 }
 
 void loop() {
-    // Serial commands: 'p' to start/cancel pairing, 'u' to unpair saved bonds
+    // Serial commands: 'p' to start/cancel pairing, 'u' to unpair saved bonds, 'l' to toggle US/JIS
     while (Serial.available() > 0) {
         char cmd = (char)Serial.read();
         if (cmd == 'p' || cmd == 'P') {
@@ -107,6 +132,12 @@ void loop() {
         } else if (cmd == 'u' || cmd == 'U') {
             Serial.println("Unpairing all saved keyboards...");
             keyboard.requestUnpair();
+        } else if (cmd == 'l' || cmd == 'L') {
+            auto next = (keyboard.getLayout() == BleKbdHost::Layout::US)
+                            ? BleKbdHost::Layout::JIS
+                            : BleKbdHost::Layout::US;
+            keyboard.setLayout(next);
+            Serial.printf("[Cmd] Layout = %s\n", (next == BleKbdHost::Layout::US) ? "US" : "JIS");
         }
     }
 
@@ -116,12 +147,13 @@ void loop() {
         if (state == BleKbdHost::State::Connected || state == BleKbdHost::State::Idle) {
             printPairedDevices();
         }
+        drawKeyboardBadge(state);
     }
 
     BleKbdHost::KeyEvent ev;
     while (keyboard.pollEvent(ev)) {
         if (ev.ascii != 0) {
-            Serial.print(ev.ascii);
+            M5.Display.print(ev.ascii);
         }
     }
 

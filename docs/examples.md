@@ -1,11 +1,12 @@
 # Examples
 
-The `examples/` directory contains four sample applications:
+The `examples/` directory contains five sample applications:
 
 1. **`QuickStart`:** Minimal serial output sketch for any ESP32 board with no display dependencies.
-2. **`KeyReleaseEvents`:** Serial example for any ESP32 board demonstrating opt-in key-up (`pressed == false`) events and N-key rollover tracking for games, controllers, and emulators.
+2. **`ScreenWithoutTouch`:** Standalone display sketch for non-touch M5Stack boards (such as M5StickC Plus and M5Stack Basic)—pair in advance over USB Serial, then unplug the cable and type directly onto the screen.
 3. **`M5Core2_Basic`:** Practical touchscreen UI template for **M5Stack Core2** showing non-blocking pairing, an NVS saved keyboard list, and live text typing.
 4. **`M5Core2_KeyInspector`:** Hardware diagnostic and keymap verification tool for **M5Stack Core2** with live HID Usage inspection, runtime US and JIS switching, raw packet logging, and unmapped key tracking.
+5. **`KeyReleaseEvents`:** Serial example for any ESP32 board demonstrating opt-in key-up (`pressed == false`) events and N-key rollover tracking for games, controllers, and emulators.
 
 ---
 
@@ -14,33 +15,31 @@ The `examples/` directory contains four sample applications:
 ### Arduino IDE (no cloning or file copying required)
 
 1. Install **BleKbdHost** (and its dependency **NimBLE-Arduino** v2.5.2 or later) from **Tools → Manage Libraries** (also install **M5Unified** if using an M5Stack board).
-2. Open any sample directly from **File → Examples → BleKbdHost** (`QuickStart`, `KeyReleaseEvents`, `M5Core2_Basic`, or `M5Core2_KeyInspector`).
+2. Open any sample directly from **File → Examples → BleKbdHost** (`QuickStart`, `ScreenWithoutTouch`, `M5Core2_Basic`, `M5Core2_KeyInspector`, or `KeyReleaseEvents`).
 3. Select your ESP32 board and port, then upload the sketch.
 
-### PlatformIO — Option 1: Clone the repository
+### PlatformIO—Option 1: Clone the repository
 
-Clone the repository to build and flash any example without copying files. Select an environment (`quickstart`, `key_release_events`, `m5core2_basic`, or `m5core2_inspector`) from the PlatformIO status bar in VS Code, or run one of the following commands in your terminal:
+Clone the repository and flash the preconfigured environment matching your example and board from the table below:
 
 ```bash
 git clone https://github.com/tinyalg/BleKbdHost.git
 cd BleKbdHost
-
-# Minimal serial example (default board: esp32dev)
-pio run -e quickstart -t upload -t monitor
-
-# Key-down / key-up event tracking example (board: esp32dev)
-pio run -e key_release_events -t upload -t monitor
-
-# M5Stack Core2 touchscreen UI example
-pio run -e m5core2_basic -t upload
-
-# M5Stack Core2 keymap and raw report inspector
-pio run -e m5core2_inspector -t upload
+pio run -e <env> -t upload -t monitor
 ```
 
-> **Board selection:** The `quickstart` and `key_release_events` environments target generic `esp32dev` boards. On **M5Stack Core2**, run `pio run -e m5core2_quickstart -t upload -t monitor` so `M5Unified` initializes power management and mutes speaker noise, or try the touchscreen apps (`m5core2_basic` and `m5core2_inspector`).
+| Example | Generic ESP32 | M5StickC / Plus | M5Stack Basic / Gray / Fire | M5Stack Core2 |
+| --- | --- | --- | --- | --- |
+| **1. `QuickStart`** | `quickstart` | `m5stickc_quickstart` | `m5core_quickstart` | `m5core2_quickstart` |
+| **2. `ScreenWithoutTouch`** | — | `m5stickc_screen_without_touch` | `m5core_screen_without_touch` | — |
+| **3. `M5Core2_Basic`** | — | — | — | `m5core2_basic` |
+| **4. `M5Core2_KeyInspector`** | — | — | — | `m5core2_inspector` |
+| **5. `KeyReleaseEvents`** | `key_release_events` | — | — | `m5core2_key_release_events` |
 
-### PlatformIO — Option 2: Copy into your own PlatformIO project
+> **Why use `m5...` environments for serial-only sketches?** Environments prefixed with `m5stickc_`, `m5core_`, and `m5core2_` enable `M5Unified` (`-DUSE_M5UNIFIED`) to initialize power management (such as muting speaker noise on Core2 and powering the LCD on StickC).
+
+
+### PlatformIO—Option 2: Copy into your own PlatformIO project
 
 To try an example inside a separate PlatformIO project, add the required libraries to `lib_deps` in your `platformio.ini` and copy the `.ino` sketch from the [GitHub `examples/` directory](https://github.com/tinyalg/BleKbdHost/tree/main/examples) (or `.pio/libdeps/<env>/BleKbdHost/examples/` after building once) into your project as `src/main.cpp`.
 
@@ -57,7 +56,7 @@ lib_deps =
     tinyalg/BleKbdHost
 ```
 
-For `M5Core2_Basic` and `M5Core2_KeyInspector` on M5Stack Core2:
+For `ScreenWithoutTouch`, `M5Core2_Basic`, and `M5Core2_KeyInspector` on M5Stack boards (adjust `board` for your target device, such as `m5stick-c`, `m5stack-core-esp32`, or `m5stack-core2`):
 
 ```ini
 [env:m5stack-core2]
@@ -97,40 +96,38 @@ Send single-character commands from the Serial Monitor (`115200` bps):
 
 ---
 
-## 2. `KeyReleaseEvents`
+## 2. `ScreenWithoutTouch`
 
-Source: `examples/KeyReleaseEvents/KeyReleaseEvents.ino`
+Source: `examples/ScreenWithoutTouch/ScreenWithoutTouch.ino`
 
-Demonstrates how to opt in to key-up events (`setKeyReleaseEvents(true)`) and track currently held keys in real time without interfering with standard `ev.ascii` text input.
+Designed for display-equipped boards without a touchscreen (such as **M5StickC / M5StickC Plus** and **M5Stack Basic / Gray / Fire**), demonstrating a two-step workflow: pair once via PC, then operate standalone.
 
-* **Unified event queue:** Processes both key-down (`ev.pressed == true`) and key-up (`ev.pressed == false`) events in order through `pollEvent()`.
-* **Safe coexistence with text input:** Because key-up events always set `ev.ascii = 0` (including `Enter`, `Backspace`, and `Tab`), code checking `ev.ascii != 0` never prints characters twice.
-* **Physical key tracking (`HeldKeyTracker`):** Matches released keys by `ev.keycode` (standard keys) or `ev.consumerCode` (media keys) rather than `ev.ascii`, handling N-key rollover, mid-press `Shift` changes, and synthetic release events on BLE disconnect.
+Because `BleKbdHost` persists bonds in NVS across power cycles, pairing does not need an on-device menu—leaving your board's physical buttons free for your own application:
+
+1. **Provision via USB Serial:** Connect the board to a PC to pair a keyboard (automatically on first boot, or by sending `p` over Serial). You can also unpair (`u`) or switch layouts (`l`) from the Serial Monitor.
+2. **Unplug and use standalone:** Disconnect the USB cable and run on battery or external power. The board reconnects automatically whenever the paired keyboard wakes up, shows the live connection state via a `26x26` color badge at the top-left corner, and prints typed characters directly to `M5.Display`.
+
+### Status badge colors
+
+A `26x26` square at `(0, 0)` indicates the current `BleKbdHost::State` during standalone operation:
+
+| State | Badge color | Meaning |
+| --- | --- | --- |
+| `State::Idle` | Light grey | No saved bonds; scanning stopped |
+| `State::WaitingReconnect` | Blue | Waiting for a bonded keyboard to wake up |
+| `State::PairingScan` | Orange | Actively scanning for a new keyboard (30s window) |
+| `State::Connecting` | Yellow | Connecting, encrypting, and subscribing to HID reports |
+| `State::Connected` | Green | Connected and ready for keyboard input |
 
 ### Serial commands
 
-Send single-character commands from the Serial Monitor (`115200` bps):
+When connected to a PC, send single-character commands from the Serial Monitor (`115200` bps):
 
 | Command | Action |
 | --- | --- |
-| **`p`** | Starts a 30-second pairing scan or cancels an active scan. |
+| **`p`** | Starts a 30-second pairing scan (`startPairing(30000)`), or cancels an active scan (`cancelPairing()`). |
 | **`u`** | Calls `requestUnpair()` to disconnect and erase all saved BLE bonds and cached NVS device names. |
-| **`r`** | Toggles `setKeyReleaseEvents(true / false)` at runtime to compare default vs. key-release behavior. |
 | **`l`** | Toggles keymap decoding at runtime between `Layout::US` and `Layout::JIS`. |
-
-### Serial Monitor output
-
-```text
-=== BleKbdHost KeyReleaseEvents Example ===
-Commands: [p] Pair/Cancel  [u] Unpair  [r] Toggle Release  [l] US/JIS
-[State] Connected to: BT5 Keyboard (Saved: 1)
-[DOWN] key=0x04 mod=0x00 special=None(0) ascii=0x61 ('a')   | Held: [0x04]
-[DOWN] key=0x05 mod=0x00 special=None(0) ascii=0x62 ('b')   | Held: [0x04 0x05]
-[UP  ] key=0x04 mod=0x00 special=None(0) ascii=0x00 (none)  | Held: [0x05]
-[UP  ] key=0x05 mod=0x00 special=None(0) ascii=0x00 (none)  | Held: (none)
-[DOWN] consumer=0x00EA special=VolumeDown(46) ascii=0x00 (none)  | Held: [Consumer:0x00EA]
-[UP  ] consumer=0x00EA special=VolumeDown(46) ascii=0x00 (none)  | Held: (none)
-```
 
 ---
 
@@ -188,7 +185,7 @@ A diagnostic workbench designed to verify every key on US and JIS keyboards—in
 
 | Input | Action |
 | --- | --- |
-| **Tap top status bar** | Starts a 30-second pairing scan or cancels an active scan. |
+| **Tap top status bar** | Starts a 30-second pairing scan when disconnected, or cancels an active scan. |
 | **Tap `BtnA`** | Toggles keymap decoding at runtime between `Layout::US` and `Layout::JIS`. |
 | **Tap `BtnB`** | Clears the typing area and prints a summary of all unique unmapped keycodes and consumer codes to the Serial Monitor. |
 | **Hold `BtnC` (1.5 seconds)** | Calls `requestUnpair()` to clear all saved BLE bonds and NVS names. |
@@ -209,3 +206,40 @@ JIS    | Cons:0x00E9 | Mod:-- | Sp:VolUp       | --
 ```
 
 If a key produces neither an ASCII character nor a known `SpecialKey`, the inspector flags it with `<--- [UNMAPPED KEY!]` or `<--- [UNMAPPED CONSUMER!]` and records its code so you can review all missing keys at once by pressing **`BtnB`**.
+
+---
+
+## 5. `KeyReleaseEvents`
+
+Source: `examples/KeyReleaseEvents/KeyReleaseEvents.ino`
+
+Demonstrates how to opt in to key-up events (`setKeyReleaseEvents(true)`) and track currently held keys in real time without interfering with standard `ev.ascii` text input.
+
+* **Unified event queue:** Processes both key-down (`ev.pressed == true`) and key-up (`ev.pressed == false`) events in order through `pollEvent()`.
+* **Safe coexistence with text input:** Because key-up events always set `ev.ascii = 0` (including `Enter`, `Backspace`, and `Tab`), code checking `ev.ascii != 0` never prints characters twice.
+* **Physical key tracking (`HeldKeyTracker`):** Matches released keys by `ev.keycode` (standard keys) or `ev.consumerCode` (media keys) rather than `ev.ascii`, handling N-key rollover, mid-press `Shift` changes, and synthetic release events on BLE disconnect.
+
+### Serial commands
+
+Send single-character commands from the Serial Monitor (`115200` bps):
+
+| Command | Action |
+| --- | --- |
+| **`p`** | Starts a 30-second pairing scan or cancels an active scan. |
+| **`u`** | Calls `requestUnpair()` to disconnect and erase all saved BLE bonds and cached NVS device names. |
+| **`r`** | Toggles `setKeyReleaseEvents(true / false)` at runtime to compare default vs. key-release behavior. |
+| **`l`** | Toggles keymap decoding at runtime between `Layout::US` and `Layout::JIS`. |
+
+### Serial Monitor output
+
+```text
+=== BleKbdHost KeyReleaseEvents Example ===
+Commands: [p] Pair/Cancel  [u] Unpair  [r] Toggle Release  [l] US/JIS
+[State] Connected to: BT5 Keyboard (Saved: 1)
+[DOWN] key=0x04 mod=0x00 special=None(0) ascii=0x61 ('a')   | Held: [0x04]
+[DOWN] key=0x05 mod=0x00 special=None(0) ascii=0x62 ('b')   | Held: [0x04 0x05]
+[UP  ] key=0x04 mod=0x00 special=None(0) ascii=0x00 (none)  | Held: [0x05]
+[UP  ] key=0x05 mod=0x00 special=None(0) ascii=0x00 (none)  | Held: (none)
+[DOWN] consumer=0x00EA special=VolumeDown(46) ascii=0x00 (none)  | Held: [Consumer:0x00EA]
+[UP  ] consumer=0x00EA special=VolumeDown(46) ascii=0x00 (none)  | Held: (none)
+```

@@ -98,6 +98,149 @@ namespace {
             default:   return (reason == 14) ? "Host Timeout" : "Other";
         }
     }
+
+    struct ConsumerBitmapInfo {
+        int reportId = -1;
+        size_t byteLen = 0;
+        size_t usageCount = 0;
+        uint16_t usages[32] = {0};
+        bool hasArrayConsumer = false;
+    };
+
+    // Parse HID Report Map (0x2A4B) to extract 1-bit Consumer Control (0x000C) bitmap mappings
+    ConsumerBitmapInfo parseConsumerBitmapFromReportMap(const uint8_t* data, size_t len) {
+        ConsumerBitmapInfo out;
+        if (!data || len == 0) return out;
+
+        uint32_t usagePage = 0;
+        uint32_t reportSize = 0;
+        uint32_t reportCount = 0;
+        int currentReportId = 0;
+        uint32_t currentBitOffset = 0;
+        uint32_t bitmapTotalBits = 0;
+
+        uint16_t localUsages[32] = {0};
+        size_t localUsageCount = 0;
+        uint32_t usageMin = 0;
+        uint32_t usageMax = 0;
+        bool hasUsageRange = false;
+
+        auto clearLocal = [&]() {
+            localUsageCount = 0;
+            usageMin = 0;
+            usageMax = 0;
+            hasUsageRange = false;
+        };
+
+        size_t i = 0;
+        while (i < len) {
+            uint8_t b = data[i];
+            if (b == 0xFE) {
+                if (i + 1 >= len) break;
+                size_t dataLen = data[i + 1];
+                i += 3 + dataLen;
+                continue;
+            }
+
+            uint8_t sizeCode = b & 0x03;
+            size_t itemLen = (sizeCode == 3) ? 4 : sizeCode;
+            if (i + 1 + itemLen > len) break;
+
+            uint32_t uval = 0;
+            for (size_t k = 0; k < itemLen; k++) {
+                uval |= static_cast<uint32_t>(data[i + 1 + k]) << (8 * k);
+            }
+
+            switch (b & 0xFC) {
+                // Global items
+                case 0x04: // Usage Page
+                    usagePage = uval;
+                    break;
+                case 0x74: // Report Size
+                    reportSize = uval;
+                    break;
+                case 0x84: // Report ID
+                    if (static_cast<int>(uval) != currentReportId) {
+                        currentReportId = static_cast<int>(uval);
+                        currentBitOffset = 0;
+                    }
+                    break;
+                case 0x94: // Report Count
+                    reportCount = uval;
+                    break;
+
+                // Local items
+                case 0x08: // Usage
+                    if (localUsageCount < 32) {
+                        localUsages[localUsageCount++] = static_cast<uint16_t>(uval & 0xFFFF);
+                    }
+                    break;
+                case 0x18: // Usage Minimum
+                    usageMin = uval & 0xFFFF;
+                    hasUsageRange = true;
+                    break;
+                case 0x28: // Usage Maximum
+                    usageMax = uval & 0xFFFF;
+                    hasUsageRange = true;
+                    break;
+
+                // Main items
+                case 0x80: { // Input
+                    bool isConst = (uval & 0x01) != 0;
+                    bool isVar   = (uval & 0x02) != 0;
+                    bool isRel   = (uval & 0x04) != 0;
+
+                    if (usagePage == 0x000C && !isConst && !isRel) {
+                        if (isVar && reportSize == 1) {
+                            if (out.reportId < 0) {
+                                out.reportId = currentReportId;
+                            }
+                            if (currentReportId == out.reportId) {
+                                for (uint32_t bit = 0; bit < reportCount; bit++) {
+                                    uint32_t dstBit = currentBitOffset + bit;
+                                    if (dstBit >= 32) break;
+                                    uint16_t u = 0;
+                                    if (localUsageCount > 0) {
+                                        size_t idx = (bit < localUsageCount) ? bit : (localUsageCount - 1);
+                                        u = localUsages[idx];
+                                    } else if (hasUsageRange) {
+                                        uint32_t cand = usageMin + bit;
+                                        u = static_cast<uint16_t>((cand <= usageMax) ? cand : usageMax);
+                                    }
+                                    out.usages[dstBit] = u;
+                                    if (dstBit + 1 > out.usageCount) {
+                                        out.usageCount = dstBit + 1;
+                                    }
+                                }
+                            }
+                        } else if (!isVar && reportSize >= 8) {
+                            out.hasArrayConsumer = true;
+                        }
+                    }
+
+                    currentBitOffset += reportCount * reportSize;
+                    if (out.reportId >= 0 && currentReportId == out.reportId) {
+                        bitmapTotalBits = currentBitOffset;
+                    }
+                    clearLocal();
+                    break;
+                }
+                case 0x90: // Output
+                case 0xB0: // Feature
+                case 0xA0: // Collection
+                case 0xC0: // End Collection
+                    clearLocal();
+                    break;
+            }
+
+            i += 1 + itemLen;
+        }
+
+        if (out.reportId >= 0 && bitmapTotalBits > 0) {
+            out.byteLen = (bitmapTotalBits + 7) / 8;
+        }
+        return out;
+    }
     
     // Normalize resolved address types (2: PUBLIC_ID, 3: RANDOM_ID) to base types (0: PUBLIC, 1: RANDOM)
     NimBLEAddress toBaseAddress(const NimBLEAddress& addr) {
@@ -203,6 +346,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
     std::atomic<bool> unpairRequested{false};
     std::atomic<bool> disconnectedFlag{false};
     std::atomic<Layout> layout{Layout::US};
+    std::atomic<bool> numLock{true}; // Default ON so numpad types digits out of the box
     std::atomic<bool> emitRelease{false};
     std::atomic<RawReportCallback> rawCallback{nullptr};
     std::atomic<DebugLogCallback> debugCallback{nullptr};
@@ -218,8 +362,12 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
     bool pairingMode = false;
     char peerName[32] = {0};
     char connectedAddrStr[18] = {0};
-    uint8_t prevKeys[10] = {0}; // Supports up to 10 simultaneous keys
-    uint16_t prevConsumer = 0;  // Tracks active 16-bit Consumer Control usage
+    uint8_t prevKeys[10] = {0};      // Supports up to 10 simultaneous keys
+    uint16_t prevConsumer = 0;       // Tracks active 16-bit Consumer Control usage (array mode)
+    uint32_t prevConsumerBitmap = 0; // Tracks active Consumer Control bits (bitmap mode)
+
+    ConsumerBitmapInfo consumerBitmap{};
+    uint16_t consumerBitmapHandle = 0;
     
     Impl() {
         eventQueue = xQueueCreate(32, sizeof(KeyEvent));
@@ -385,11 +533,21 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
                 KeyEvent rel = makeConsumerRelease(prevConsumer);
                 xQueueSend(eventQueue, &rel, 0);
             }
+            if (prevConsumerBitmap != 0) {
+                for (size_t bit = 0; bit < consumerBitmap.usageCount && bit < 32; bit++) {
+                    if ((prevConsumerBitmap & (1UL << bit)) != 0 && consumerBitmap.usages[bit] != 0) {
+                        KeyEvent rel = makeConsumerRelease(consumerBitmap.usages[bit]);
+                        xQueueSend(eventQueue, &rel, 0);
+                    }
+                }
+            }
         }
         pLedOutChar = nullptr;
         connectedAddrStr[0] = '\0';
         memset(prevKeys, 0, sizeof(prevKeys));
         prevConsumer = 0;
+        prevConsumerBitmap = 0;
+        consumerBitmapHandle = 0;
         disconnectedFlag.store(true, std::memory_order_release);
         notifyWorker();
     }
@@ -570,9 +728,12 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         // Reset report state and event queue before enabling notifications
         memset(prevKeys, 0, sizeof(prevKeys));
         prevConsumer = 0;
+        prevConsumerBitmap = 0;
+        consumerBitmap = ConsumerBitmapInfo{};
+        consumerBitmapHandle = 0;
         xQueueReset(eventQueue);
 
-        // 1. Read Report Map (0x2A4B) once like macOS/Windows (required by many keyboards)
+        // 1. Read Report Map (0x2A4B) once like macOS/Windows and parse Consumer bitmap layout
         NimBLERemoteCharacteristic* pMap = pHidSvc->getCharacteristic(UUID_REPORT_MAP);
         if (pMap && pMap->canRead()) {
             auto mapVal = pMap->readValue();
@@ -589,6 +750,15 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
                         pos += snprintf(hexLine + pos, sizeof(hexLine) - pos, " %02X", mapBytes[offset + k]);
                     }
                     logf("%s", hexLine);
+                }
+            }
+            if (mapLen > 0 && mapBytes) {
+                consumerBitmap = parseConsumerBitmapFromReportMap(mapBytes, mapLen);
+                if (consumerBitmap.reportId >= 0 && consumerBitmap.byteLen > 0) {
+                    logf("[HID] Consumer Map  : Bitmap on Report ID=%d (%u bits mapped, %u bytes)",
+                         consumerBitmap.reportId,
+                         (unsigned)consumerBitmap.usageCount,
+                         (unsigned)consumerBitmap.byteLen);
                 }
             }
         } else {
@@ -614,6 +784,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         }
 
         // 3. Inspect and subscribe to Notify-capable Input Reports (0x2A4D)
+        const bool needBitmapRef = (consumerBitmap.reportId >= 0 && consumerBitmap.byteLen > 0);
         const auto& chars = pHidSvc->getCharacteristics(true);
         for (auto* pChr : chars) {
             if (!pChr->getUUID().equals(UUID_HID_REPORT)) continue;
@@ -622,14 +793,17 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             int repType = -1;
             char props[32] = {0};
 
-            if (wantDebug) {
-                int p = 0;
-                if (pChr->canRead())            p += snprintf(props + p, sizeof(props) - p, "R ");
-                if (pChr->canWrite())           p += snprintf(props + p, sizeof(props) - p, "W ");
-                if (pChr->canWriteNoResponse()) p += snprintf(props + p, sizeof(props) - p, "WNR ");
-                if (pChr->canNotify())          p += snprintf(props + p, sizeof(props) - p, "N ");
-                if (pChr->canIndicate())        p += snprintf(props + p, sizeof(props) - p, "I ");
-                if (p > 0 && props[p - 1] == ' ') props[p - 1] = '\0';
+            // Read 0x2908 when debug logging is active, or on Notify chars when binding a Consumer bitmap Report ID
+            if (wantDebug || (needBitmapRef && pChr->canNotify())) {
+                if (wantDebug) {
+                    int p = 0;
+                    if (pChr->canRead())            p += snprintf(props + p, sizeof(props) - p, "R ");
+                    if (pChr->canWrite())           p += snprintf(props + p, sizeof(props) - p, "W ");
+                    if (pChr->canWriteNoResponse()) p += snprintf(props + p, sizeof(props) - p, "WNR ");
+                    if (pChr->canNotify())          p += snprintf(props + p, sizeof(props) - p, "N ");
+                    if (pChr->canIndicate())        p += snprintf(props + p, sizeof(props) - p, "I ");
+                    if (p > 0 && props[p - 1] == ' ') props[p - 1] = '\0';
+                }
 
                 NimBLERemoteDescriptor* pRef = pChr->getDescriptor(UUID_REPORT_REF);
                 if (pRef) {
@@ -643,6 +817,10 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             }
 
             if (pChr->canNotify()) {
+                if (needBitmapRef && repType == 1 && repId == consumerBitmap.reportId) {
+                    consumerBitmapHandle = pChr->getHandle();
+                }
+
                 bool subOk = pChr->subscribe(true, notifyCb);
                 if (subOk) {
                     subscribedCount++;
@@ -731,7 +909,44 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         if (!eventQueue || !pData) return;
         const bool wantRelease = emitRelease.load(std::memory_order_acquire);
 
-        // 2-byte Consumer Control report (Usage Page 0x0C, little-endian 16-bit Usage ID)
+        // Bitmap-encoded Consumer Control report (e.g., Logitech K250 Report ID=5)
+        bool isBitmapConsumer = false;
+        if (consumerBitmap.byteLen > 0 && consumerBitmap.byteLen <= 4 && length == consumerBitmap.byteLen) {
+            if (consumerBitmapHandle != 0) {
+                isBitmapConsumer = (handle == consumerBitmapHandle);
+            } else if (!consumerBitmap.hasArrayConsumer) {
+                isBitmapConsumer = true;
+            }
+        }
+        if (isBitmapConsumer) {
+            uint32_t mask = 0;
+            for (size_t k = 0; k < length; k++) {
+                mask |= static_cast<uint32_t>(pData[k]) << (8 * k);
+            }
+            if (mask != prevConsumerBitmap) {
+                uint32_t prev = prevConsumerBitmap;
+                if (wantRelease) {
+                    for (size_t bit = 0; bit < consumerBitmap.usageCount && bit < 32; bit++) {
+                        uint32_t flag = (1UL << bit);
+                        if ((prev & flag) != 0 && (mask & flag) == 0 && consumerBitmap.usages[bit] != 0) {
+                            KeyEvent rel = makeConsumerRelease(consumerBitmap.usages[bit]);
+                            xQueueSend(eventQueue, &rel, 0);
+                        }
+                    }
+                }
+                for (size_t bit = 0; bit < consumerBitmap.usageCount && bit < 32; bit++) {
+                    uint32_t flag = (1UL << bit);
+                    if ((prev & flag) == 0 && (mask & flag) != 0 && consumerBitmap.usages[bit] != 0) {
+                        KeyEvent ev = decodeConsumer(consumerBitmap.usages[bit]);
+                        xQueueSend(eventQueue, &ev, 0);
+                    }
+                }
+                prevConsumerBitmap = mask;
+            }
+            return;
+        }
+
+        // 2-byte Array-encoded Consumer Control report (Usage Page 0x0C, little-endian 16-bit Usage ID)
         if (length == 2) {
             uint16_t usage = static_cast<uint16_t>(pData[0]) | (static_cast<uint16_t>(pData[1]) << 8);
             if (usage != prevConsumer) {
@@ -815,6 +1030,11 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
                 }
             }
             if (!alreadyPressed) {
+                if (key == 0x53) {
+                    bool nextNum = !numLock.load(std::memory_order_acquire);
+                    numLock.store(nextNum, std::memory_order_release);
+                    logf("[HID] NumLock       : toggled -> %s", nextNum ? "ON" : "OFF");
+                }
                 KeyEvent ev = decodeKey(modifier, key);
                 xQueueSend(eventQueue, &ev, 0);
             }
@@ -827,20 +1047,22 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
     KeyEvent decodeConsumer(uint16_t usage) const {
         KeyEvent ev{0, 0, 0, SpecialKey::None, usage, true};
         switch (usage) {
-            case 0x0030: ev.special = SpecialKey::Power;          break;
-            case 0x006F: ev.special = SpecialKey::BrightnessUp;   break;
-            case 0x0070: ev.special = SpecialKey::BrightnessDown; break;
-            case 0x00B5: ev.special = SpecialKey::MediaNext;      break;
-            case 0x00B6: ev.special = SpecialKey::MediaPrev;      break;
-            case 0x00B7: ev.special = SpecialKey::MediaStop;      break;
-            case 0x00CD: ev.special = SpecialKey::MediaPlayPause; break;
-            case 0x00E2: ev.special = SpecialKey::VolumeMute;     break;
-            case 0x00E9: ev.special = SpecialKey::VolumeUp;       break;
-            case 0x00EA: ev.special = SpecialKey::VolumeDown;     break;
-            case 0x0221: ev.special = SpecialKey::AcSearch;       break;
-            case 0x0223: ev.special = SpecialKey::AcHome;         break;
-            case 0x0224: ev.special = SpecialKey::AcBack;         break;
-            case 0x0225: ev.special = SpecialKey::AcForward;      break;
+            case 0x0030: ev.special = SpecialKey::Power;            break;
+            case 0x006F: ev.special = SpecialKey::BrightnessUp;     break;
+            case 0x0070: ev.special = SpecialKey::BrightnessDown;   break;
+            case 0x00B5: ev.special = SpecialKey::MediaNext;        break;
+            case 0x00B6: ev.special = SpecialKey::MediaPrev;        break;
+            case 0x00B7: ev.special = SpecialKey::MediaStop;        break;
+            case 0x00CD: ev.special = SpecialKey::MediaPlayPause;   break;
+            case 0x00E2: ev.special = SpecialKey::VolumeMute;       break;
+            case 0x00E9: ev.special = SpecialKey::VolumeUp;         break;
+            case 0x00EA: ev.special = SpecialKey::VolumeDown;       break;
+            case 0x0192: ev.special = SpecialKey::Calculator;       break;
+            case 0x0221: ev.special = SpecialKey::AcSearch;         break;
+            case 0x0223: ev.special = SpecialKey::AcHome;           break;
+            case 0x0224: ev.special = SpecialKey::AcBack;           break;
+            case 0x0225: ev.special = SpecialKey::AcForward;        break;
+            case 0x029F: ev.special = SpecialKey::AcShowAllWindows; break;
         }
         return ev;
     }
@@ -854,6 +1076,8 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
 
     KeyEvent decodeKey(uint8_t modifier, uint8_t keycode) const {
         KeyEvent ev{0, keycode, modifier, SpecialKey::None, 0, true};
+        const bool isNumLock = numLock.load(std::memory_order_acquire);
+
         switch (keycode) {
             case 0x28: ev.special = SpecialKey::Enter;       ev.ascii = '\n'; return ev;
             case 0x29: ev.special = SpecialKey::Escape;         return ev;
@@ -885,6 +1109,26 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             case 0x50: ev.special = SpecialKey::Left;               return ev;
             case 0x51: ev.special = SpecialKey::Down;               return ev;
             case 0x52: ev.special = SpecialKey::Up;                 return ev;
+            // Keypad (0x53..0x63, 0x67)
+            case 0x53: ev.special = SpecialKey::NumLock;            return ev;
+            case 0x54: ev.ascii = '/';                              return ev;
+            case 0x55: ev.ascii = '*';                              return ev;
+            case 0x56: ev.ascii = '-';                              return ev;
+            case 0x57: ev.ascii = '+';                              return ev;
+            case 0x58: ev.special = SpecialKey::Enter; ev.ascii = '\n'; return ev;
+            case 0x59: if (isNumLock) ev.ascii = '1'; else ev.special = SpecialKey::End;      return ev;
+            case 0x5A: if (isNumLock) ev.ascii = '2'; else ev.special = SpecialKey::Down;     return ev;
+            case 0x5B: if (isNumLock) ev.ascii = '3'; else ev.special = SpecialKey::PageDown; return ev;
+            case 0x5C: if (isNumLock) ev.ascii = '4'; else ev.special = SpecialKey::Left;     return ev;
+            case 0x5D: if (isNumLock) ev.ascii = '5';                                         return ev;
+            case 0x5E: if (isNumLock) ev.ascii = '6'; else ev.special = SpecialKey::Right;    return ev;
+            case 0x5F: if (isNumLock) ev.ascii = '7'; else ev.special = SpecialKey::Home;     return ev;
+            case 0x60: if (isNumLock) ev.ascii = '8'; else ev.special = SpecialKey::Up;       return ev;
+            case 0x61: if (isNumLock) ev.ascii = '9'; else ev.special = SpecialKey::PageUp;   return ev;
+            case 0x62: if (isNumLock) ev.ascii = '0'; else ev.special = SpecialKey::Insert;   return ev;
+            case 0x63: if (isNumLock) ev.ascii = '.'; else ev.special = SpecialKey::Delete;   return ev;
+            case 0x67: ev.ascii = '=';                              return ev;
+            // Japanese / IME keys
             case 0x88: ev.special = SpecialKey::KatakanaHiragana;   return ev;
             case 0x8A: ev.special = SpecialKey::Henkan;             return ev;
             case 0x8B: ev.special = SpecialKey::Muhenkan;           return ev;
@@ -1192,6 +1436,14 @@ void BleKbdHost::setLayout(Layout layout) {
 
 BleKbdHost::Layout BleKbdHost::getLayout() const {
     return impl_->layout.load(std::memory_order_acquire);
+}
+
+void BleKbdHost::setNumLock(bool enable) {
+    impl_->numLock.store(enable, std::memory_order_release);
+}
+
+bool BleKbdHost::getNumLock() const {
+    return impl_->numLock.load(std::memory_order_acquire);
 }
 
 void BleKbdHost::setRawReportCallback(RawReportCallback cb) {

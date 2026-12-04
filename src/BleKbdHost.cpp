@@ -357,6 +357,14 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
     std::atomic<bool> passcodePending{false};
     std::atomic<bool> passcodeTriggeredInConn{false};
     std::atomic<bool> peerWasBondedBeforeConn{false};
+
+    // Deferred peripheral connection parameters while GATT/HID setup is running
+    std::atomic<bool> deferConnParams{false};
+    std::atomic<bool> hasDeferredParams{false};
+    std::atomic<uint16_t> deferredItvlMin{0};
+    std::atomic<uint16_t> deferredItvlMax{0};
+    std::atomic<uint16_t> deferredLatency{0};
+    std::atomic<uint16_t> deferredTimeout{0};
     
     bool started = false;
     bool pairingMode = false;
@@ -426,6 +434,11 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         activePasscode.store(0, std::memory_order_release);
     }
 
+    void clearDeferredConnParams() {
+        deferConnParams.store(false, std::memory_order_release);
+        hasDeferredParams.store(false, std::memory_order_release);
+    }
+
     void abortConnectingIfNeeded() {
         if (started &&
             state.load(std::memory_order_acquire) == State::Connecting &&
@@ -467,6 +480,33 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
     
     void onResult(const NimBLEAdvertisedDevice* advertisedDevice) override {
         checkAdvertisedDevice(advertisedDevice, true);
+    }
+
+    bool onConnParamsUpdateRequest(NimBLEClient* client, const ble_gap_upd_params* params) override {
+        (void)client;
+        if (!params) return true;
+
+        if (deferConnParams.load(std::memory_order_acquire) && params->latency > 0) {
+            deferredItvlMin.store(params->itvl_min, std::memory_order_relaxed);
+            deferredItvlMax.store(params->itvl_max, std::memory_order_relaxed);
+            deferredLatency.store(params->latency, std::memory_order_relaxed);
+            deferredTimeout.store(params->supervision_timeout, std::memory_order_relaxed);
+            hasDeferredParams.store(true, std::memory_order_release);
+
+            logf("[BLE] ConnParams Req: Interval=%.2f..%.2fms, Latency=%u, Timeout=%ums -> Deferred (keep Latency=0)",
+                 params->itvl_min * 1.25f,
+                 params->itvl_max * 1.25f,
+                 (unsigned)params->latency,
+                 (unsigned)(params->supervision_timeout * 10));
+            return false;
+        }
+
+        logf("[BLE] ConnParams Req: Interval=%.2f..%.2fms, Latency=%u, Timeout=%ums -> Accepted",
+             params->itvl_min * 1.25f,
+             params->itvl_max * 1.25f,
+             (unsigned)params->latency,
+             (unsigned)(params->supervision_timeout * 10));
+        return true;
     }
 
     uint32_t onPassKeyDisplay(NimBLEConnInfo& connInfo) override {
@@ -519,6 +559,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
     void onDisconnect(NimBLEClient* client, int reason) override {
         (void)client;
         clearPasscode();
+        clearDeferredConnParams();
         logf("[BLE] Disconnected  : reason=%d (0x%03X: %s)",
              reason, (unsigned)(reason & 0xFFF), disconnectReasonStr(reason));
 
@@ -608,6 +649,8 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
     bool connectToTarget(const NimBLEAddress& addr, bool fromPairingScan) {
         clearPasscode();
         passcodeTriggeredInConn.store(false, std::memory_order_release);
+        hasDeferredParams.store(false, std::memory_order_release);
+        deferConnParams.store(true, std::memory_order_release);
         setState(State::Connecting);
         
         bool alreadyBonded = isPeerBonded(addr);
@@ -640,6 +683,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         }
         if (!connected) {
             clearPasscode();
+            clearDeferredConnParams();
             logf("[BLE] connect() failed");
             if (!cancelPairRequested.load(std::memory_order_acquire) &&
                 !unpairRequested.load(std::memory_order_acquire) &&
@@ -663,6 +707,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         NimBLERemoteService* pHidSvc = pClient->getService(UUID_HID_SERVICE);
         if (!pHidSvc) {
             clearPasscode();
+            clearDeferredConnParams();
             logf("[HID] Service 0x1812 not found; disconnecting");
             lastError.store(Error::NoHidService, std::memory_order_release);
             pClient->disconnect();
@@ -678,6 +723,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
 
         if (!pClient->secureConnection()) {
             clearPasscode();
+            clearDeferredConnParams();
             logf("[SMP] secureConnection() failed or canceled");
             if (!cancelPairRequested.load(std::memory_order_acquire) &&
                 !unpairRequested.load(std::memory_order_acquire) &&
@@ -689,23 +735,29 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         }
         clearPasscode();
         
-        // Resolve device name (Advertised -> GAP 0x2A00 -> NVS history -> MAC address)
+        // Resolve device name (Advertised -> NVS Cache -> GAP 0x2A00 -> MAC address)
         const char* nameSrc = "Advertised";
         if (candidateName[0] != '\0') {
             strncpy(peerName, candidateName, sizeof(peerName) - 1);
             peerName[sizeof(peerName) - 1] = '\0';
         } else {
-            NimBLERemoteService* pGap = pClient->getService(UUID_GAP_SERVICE);
-            NimBLERemoteCharacteristic* pNameChr = pGap ? pGap->getCharacteristic(UUID_DEVICE_NAME) : nullptr;
-            std::string gapName = (pNameChr && pNameChr->canRead()) ? pNameChr->readValue() : "";
-            if (!gapName.empty()) {
-                strncpy(peerName, gapName.c_str(), sizeof(peerName) - 1);
-                peerName[sizeof(peerName) - 1] = '\0';
-                nameSrc = "GAP 0x2A00";
+            loadPeerNameFromNvs(addr, peerName, sizeof(peerName));
+            if (peerName[0] == '\0') {
+                NimBLEAddress idAddr = pClient->getConnInfo().getIdAddress();
+                if (idAddr.toString() != addr.toString()) {
+                    loadPeerNameFromNvs(idAddr, peerName, sizeof(peerName));
+                }
+            }
+            if (peerName[0] != '\0') {
+                nameSrc = "NVS Cache";
             } else {
-                loadPeerNameFromNvs(addr, peerName, sizeof(peerName));
-                if (peerName[0] != '\0') {
-                    nameSrc = "NVS Cache";
+                NimBLERemoteService* pGap = pClient->getService(UUID_GAP_SERVICE);
+                NimBLERemoteCharacteristic* pNameChr = pGap ? pGap->getCharacteristic(UUID_DEVICE_NAME) : nullptr;
+                std::string gapName = (pNameChr && pNameChr->canRead()) ? pNameChr->readValue() : "";
+                if (!gapName.empty()) {
+                    strncpy(peerName, gapName.c_str(), sizeof(peerName) - 1);
+                    peerName[sizeof(peerName) - 1] = '\0';
+                    nameSrc = "GAP 0x2A00";
                 } else {
                     std::string mac = addr.toString();
                     strncpy(peerName, mac.c_str(), sizeof(peerName) - 1);
@@ -782,7 +834,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             logf("[HID] Protocol Mode : 0x2A4E not present (t=+%lums)",
                  (unsigned long)(millis() - linkUpMs));
         }
-
+        
         // 3. Inspect and subscribe to Notify-capable Input Reports (0x2A4D)
         const bool needBitmapRef = (consumerBitmap.reportId >= 0 && consumerBitmap.byteLen > 0);
         const auto& chars = pHidSvc->getCharacteristics(true);
@@ -876,6 +928,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         
         // 5. Disconnect and fail if no characteristics were subscribed
         if (subscribedCount == 0) {
+            clearDeferredConnParams();
             NimBLEAddress peerAddr = pClient->getPeerAddress();
             lastError.store(Error::SubscribeFailed, std::memory_order_release);
             pClient->disconnect();
@@ -886,9 +939,31 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
                 NimBLEDevice::deleteBond(toBaseAddress(addr));
             }
             return false;
-        }        
+        }
+
+        // Restore peripheral's preferred power-saving connection parameters now that GATT setup is done
+        deferConnParams.store(false, std::memory_order_release);
+        if (hasDeferredParams.exchange(false, std::memory_order_acq_rel)) {
+            uint16_t minItvl = deferredItvlMin.load(std::memory_order_relaxed);
+            uint16_t maxItvl = deferredItvlMax.load(std::memory_order_relaxed);
+            uint16_t lat     = deferredLatency.load(std::memory_order_relaxed);
+            uint16_t tout    = deferredTimeout.load(std::memory_order_relaxed);
+            bool updOk = pClient->updateConnParams(minItvl, maxItvl, lat, tout);
+            logf("[BLE] ConnParams    : Restored Interval=%.2f..%.2fms, Latency=%u, Timeout=%ums -> %s",
+                 minItvl * 1.25f,
+                 maxItvl * 1.25f,
+                 (unsigned)lat,
+                 (unsigned)(tout * 10),
+                 updOk ? "Requested" : "FAILED");
+        }
          
-        savePeerNameToNvs(addr, peerName);
+        if (strcmp(nameSrc, "NVS Cache") != 0) {
+            savePeerNameToNvs(addr, peerName);
+            NimBLEAddress idAddr = pClient->getConnInfo().getIdAddress();
+            if (idAddr.toString() != addr.toString()) {
+                savePeerNameToNvs(idAddr, peerName);
+            }
+        }
         std::string addrStr = addr.toString();
         strncpy(connectedAddrStr, addrStr.c_str(), sizeof(connectedAddrStr) - 1);
         connectedAddrStr[sizeof(connectedAddrStr) - 1] = '\0';

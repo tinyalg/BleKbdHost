@@ -1,11 +1,11 @@
 # Examples
 
-The `examples/` directory contains five sample applications:
+The `examples/` directory contains five sample applications. All five examples enable `setPasscodePairing(true)` out of the box—displaying a 6-digit PIN prompt when pairing keyboards that require Passkey Entry (such as Logicool / Logitech models) while automatically using `Just Works` for keyboards without PIN entry:
 
 1. **`QuickStart`:** Minimal serial output sketch for any ESP32 board with no display dependencies.
 2. **`ScreenWithoutTouch`:** Standalone display sketch for non-touch M5Stack boards (such as M5StickC Plus and M5Stack Basic)—pair in advance over USB Serial, then unplug the cable and type directly onto the screen.
-3. **`M5Core2_Basic`:** Practical touchscreen UI template for **M5Stack Core2** showing non-blocking pairing, an NVS saved keyboard list, and live text typing.
-4. **`M5Core2_KeyInspector`:** Hardware diagnostic and keymap verification tool for **M5Stack Core2** with live HID Usage inspection, runtime US and JIS switching, raw packet logging, and unmapped key tracking.
+3. **`M5Core2_Basic`:** Practical touchscreen UI template for **M5Stack Core2** showing non-blocking pairing, on-screen 6-digit passcode prompts, an NVS saved keyboard list, and live text typing.
+4. **`M5Core2_KeyInspector`:** Hardware diagnostic and keymap verification tool for **M5Stack Core2** with live HID Usage inspection, runtime US/JIS and `NumLock` status, BLE/HOGP diagnostic logging, raw packet dumps, and unmapped key tracking.
 5. **`KeyReleaseEvents`:** Serial example for any ESP32 board demonstrating opt-in key-up (`pressed == false`) events and N-key rollover tracking for games, controllers, and emulators.
 
 ---
@@ -76,11 +76,11 @@ lib_deps =
 
 Source: `examples/QuickStart/QuickStart.ino`
 
-A minimal sketch that prints saved keyboards, connection state changes, and typed ASCII characters to the Serial Monitor at `115200` bps.
+A minimal sketch that prints saved keyboards, connection state changes, 6-digit pairing passcodes (when requested by the keyboard), and typed ASCII characters to the Serial Monitor at `115200` bps.
 
 - **Startup:** Lists all saved keyboards from NVS (`getPairedCount()` and `getPairedDevice()`).
-- **First boot (no saved bond):** Opens a 30-second pairing scan (`startPairing(30000)`). Put your BLE keyboard into pairing mode to connect.
-- **Subsequent boots:** Enters `State::WaitingReconnect` and reconnects automatically whenever a bonded keyboard wakes up.
+- **First boot (no saved bond):** Opens a 30-second pairing scan (`startPairing(30000)`). Put your BLE keyboard into pairing mode to connect; if the keyboard requests a PIN, type the 6 digits printed on Serial and press `Enter`.
+- **Subsequent boots:** Enters `State::WaitingReconnect` and reconnects automatically whenever a bonded keyboard wakes up (without re-entering a passcode).
 - **Pair another keyboard or reset bonds:** Send `p` or `u` from the Serial Monitor at any time (no re-flashing required).
 
 ### Serial commands
@@ -89,7 +89,7 @@ Send single-character commands from the Serial Monitor (`115200` bps):
 
 | Command | Action |
 | --- | --- |
-| **`p`** | Starts a 30-second pairing scan (`startPairing(30000)`), disconnecting any active session, or cancels an active scan (`cancelPairing()`). |
+| **`p`** | Starts a 30-second pairing scan (`startPairing(30000)`), disconnecting any active session, or cancels an active scan / passcode wait (`cancelPairing()`). |
 | **`u`** | Calls `requestUnpair()` to disconnect and erase all saved BLE bonds and cached NVS device names. |
 
 > **JIS keyboard users:** Uncomment `keyboard.setLayout(BleKbdHost::Layout::JIS);` in `setup()` before calling `keyboard.begin()`.
@@ -102,10 +102,10 @@ Source: `examples/ScreenWithoutTouch/ScreenWithoutTouch.ino`
 
 Designed for display-equipped boards without a touchscreen (such as **M5StickC / M5StickC Plus** and **M5Stack Basic / Gray / Fire**), demonstrating a two-step workflow: pair once via PC, then operate standalone.
 
-Because `BleKbdHost` persists bonds in NVS across power cycles, pairing does not need an on-device menu—leaving your board's physical buttons free for your own application:
+Because `BleKbdHost` persists bonds in flash/NVS across power cycles, pairing does not need an on-device menu—leaving your board's physical buttons free for your own application:
 
-1. **Provision via USB Serial:** Connect the board to a PC to pair a keyboard (automatically on first boot, or by sending `p` over Serial). You can also unpair (`u`) or switch layouts (`l`) from the Serial Monitor.
-2. **Unplug and use standalone:** Disconnect the USB cable and run on battery or external power. The board reconnects automatically whenever the paired keyboard wakes up, shows the live connection state via a `26x26` color badge at the top-left corner, and prints typed characters directly to `M5.Display`.
+1. **Provision via USB Serial:** Connect the board to a PC to pair a keyboard (automatically on first boot, or by sending `p` over Serial; if the keyboard requests a 6-digit passcode, Serial prints the digits to type). You can also unpair (`u`) or switch layouts (`l`) from the Serial Monitor.
+2. **Unplug and use standalone:** Disconnect the USB cable and run on battery or external power. The board reconnects automatically using the stored bond without prompting for a passcode, shows the live connection state via a `26x26` color badge at the top-left corner, and prints typed characters directly to `M5.Display`.
 
 ### Status badge colors
 
@@ -116,7 +116,7 @@ A `26x26` square at `(0, 0)` indicates the current `BleKbdHost::State` during st
 | `State::Idle` | Light grey | No saved bonds; scanning stopped |
 | `State::WaitingReconnect` | Blue | Waiting for a bonded keyboard to wake up |
 | `State::PairingScan` | Orange | Actively scanning for a new keyboard (30s window) |
-| `State::Connecting` | Yellow | Connecting, encrypting, and subscribing to HID reports |
+| `State::Connecting` | Yellow / Magenta | Yellow while connecting and setting up HID; Magenta while waiting for 6-digit passcode entry |
 | `State::Connected` | Green | Connected and ready for keyboard input |
 
 ### Serial commands
@@ -125,7 +125,7 @@ When connected to a PC, send single-character commands from the Serial Monitor (
 
 | Command | Action |
 | --- | --- |
-| **`p`** | Starts a 30-second pairing scan (`startPairing(30000)`), or cancels an active scan (`cancelPairing()`). |
+| **`p`** | Starts a 30-second pairing scan (`startPairing(30000)`), or cancels an active scan / passcode wait (`cancelPairing()`). |
 | **`u`** | Calls `requestUnpair()` to disconnect and erase all saved BLE bonds and cached NVS device names. |
 | **`l`** | Toggles keymap decoding at runtime between `Layout::US` and `Layout::JIS`. |
 
@@ -141,7 +141,7 @@ A clean reference implementation demonstrating how to integrate `BleKbdHost` int
 
 The application divides the `320x240` screen into three independent regions:
 
-- **Top status badge (`y = 0..26`):** Displays the current `BleKbdHost::State`, pairing countdown timer (`getPairingRemainingSec()`), or connected keyboard name (`getDeviceName()`). Also acts as a touch button.
+- **Top status badge (`y = 0..26`):** Displays the current `BleKbdHost::State`, pairing countdown timer (`getPairingRemainingSec()`), 6-digit `PASSCODE` prompt (`getActivePasscode()`), or connected keyboard name (`getDeviceName()`). Also acts as a touch button.
 - **Center typing area (`y = 30..166`):** Hardware-accelerated vertical scrolling text region (`setScrollRect`) that prints decoded ASCII characters (`ev.ascii`) as you type.
 - **Saved keyboards panel (`y = 168..240`):** Lists up to three bonded keyboards retrieved with `getPairedCount()` and `getPairedDevice()`, highlighting the active device with a green asterisk (`*`).
 
@@ -152,14 +152,14 @@ The application divides the `320x240` screen into three independent regions:
 | `State::Idle` | Dark grey | `KB: NONE [TAP TO PAIR]` |
 | `State::WaitingReconnect` | Navy | `KB: STANDBY [TAP:NEW]` |
 | `State::PairingScan` | Orange | `PAIRING (<sec>s) [TAP:STOP]` |
-| `State::Connecting` | Orange | `KB: CONNECTING...` |
+| `State::Connecting` | Orange / Magenta | `KB: CONNECTING...` (or Magenta `PASSCODE: <6 digits> [Enter]` during PIN entry) |
 | `State::Connected` | Dark green | `KB: <Device Name>` |
 
 ### Controls
 
 | Input | Action |
 | --- | --- |
-| **Tap top status bar** | Starts a 30-second pairing scan (`startPairing(30000)`) when disconnected, or cancels an active scan (`cancelPairing()`). |
+| **Tap top status bar** | Starts a 30-second pairing scan (`startPairing(30000)`) when disconnected, or cancels an active scan / passcode wait (`cancelPairing()`). |
 | **Hold `BtnC` (1.5 seconds)** | Calls `requestUnpair()` to disconnect and erase all saved BLE bonds and cached NVS device names. |
 
 > **JIS keyboard users:** Uncomment `keyboard.setLayout(BleKbdHost::Layout::JIS);` in `setup()` before calling `keyboard.begin()`.
@@ -170,39 +170,43 @@ The application divides the `320x240` screen into three independent regions:
 
 Source: `examples/M5Core2_KeyInspector/M5Core2_KeyInspector.ino`
 
-A diagnostic workbench designed to verify every key on US and JIS keyboards—including Shift layers, modifiers, function keys, JIS conversion keys, and 16-bit Consumer Control media keys—and to inspect unknown BLE HID keyboards.
+A full diagnostic workbench designed to verify every key on US and JIS keyboards—including Shift layers, modifiers, function keys, numeric keypad / `NumLock` toggling, JIS conversion keys, and both array and bitmap Consumer Control media keys—and to inspect unknown BLE HID keyboards.
 
 ### Screen layout
 
-- **Top status bar (`y = 0..26`):** Touch-activated connection status bar and countdown timer.
+- **Top status bar (`y = 0..26`):** Touch-activated connection status bar, countdown timer, and magenta 6-digit `PASSCODE` prompt.
 - **Inspector panel (`y = 28..96`):**
-  - Shows the active layout (`US` or `JIS`).
-  - Displays decoded output in green (`'a' (0x61)`), the `SpecialKey` name in cyan (`[Enter]`, `[VolUp]`, `[Muhenkan]`), or `(unmapped)` in orange.
+  - Shows the active layout (`US` or `JIS`) and host `NumLock` state (`ON` or `OFF`).
+  - Displays decoded output in green (`'a' (0x61)`), the `SpecialKey` name in cyan (`[Enter]`, `[VolUp]`, `[Calculator]`, `[Muhenkan]`), or `(unmapped)` in orange.
   - Displays the raw hexadecimal HID Usage ID (`Code:0x04` or `Cons:0x00E9`), active modifier flags (`S` = Shift, `C` = Ctrl, `A` = Alt, `G` = GUI), and mapped `SpecialKey`.
-- **Typing preview area (`y = 100..240`):** Scrolling text preview for printable characters.
+- **Typing preview area (`y = 100..215`):** Scrolling text preview for printable characters.
+- **Bottom button bar (`y = 218..240`):** On-screen labels for `BtnA` (`US->JIS` / `JIS->US`), `BtnB` (`Clear`), and `BtnC` (`Unpair` with live `Hold..` / `Done!` feedback).
 
 ### Controls
 
 | Input | Action |
 | --- | --- |
-| **Tap top status bar** | Starts a 30-second pairing scan when disconnected, or cancels an active scan. |
+| **Tap top status bar** | Starts a 30-second pairing scan when disconnected, or cancels an active scan / passcode wait. |
 | **Tap `BtnA`** | Toggles keymap decoding at runtime between `Layout::US` and `Layout::JIS`. |
 | **Tap `BtnB`** | Clears the typing area and prints a summary of all unique unmapped keycodes and consumer codes to the Serial Monitor. |
 | **Hold `BtnC` (1.5 seconds)** | Calls `requestUnpair()` to clear all saved BLE bonds and NVS names. |
 
 ### Serial Monitor output
 
-`M5Core2_KeyInspector` registers `setRawReportCallback()` to log every incoming GATT notification alongside the decoded `KeyEvent` row at `115200` bps:
+`M5Core2_KeyInspector` registers both `setDebugLogCallback()` (for SMP authentication, Report Map hex dumps, and characteristic discovery logs) and `setRawReportCallback()` (for raw GATT notifications alongside decoded `KeyEvent` rows) at `115200` bps:
 
 ```text
-=== BleKbdHost Full Key Verification ===
+=== BleKbdHost Full Key & BLE/HID Inspector ===
+...
+[HID] Consumer Map  : Bitmap on Report ID=5 (10 bits mapped, 2 bytes)
+[BLE] Ready         : Connected to "Logi K250" [c0:52:b0:30:5b:af]
 Layout | Source      | Mod    | Special        | ASCII
-[RAW] handle=0x0015 len= 8 data: 02 00 1F 00 00 00 00 00
-JIS    | Key :0x1F   | Mod:02 | Sp:None        | 0x22 (")
-[RAW] handle=0x0015 len= 8 data: 02 00 00 00 00 00 00 00
-[RAW] handle=0x0019 len= 2 data: E9 00
-JIS    | Cons:0x00E9 | Mod:-- | Sp:VolUp       | --
-[RAW] handle=0x0019 len= 2 data: 00 00
+[RAW] handle=0x0024 len= 7 data: 02 1F 00 00 00 00 00
+JIS    | Key :0x1F   | Mod:02 | Sp:None           | 0x22 (")
+[RAW] handle=0x0024 len= 7 data: 02 00 00 00 00 00 00
+[RAW] handle=0x0032 len= 2 data: 08 00
+JIS    | Cons:0x0192 | Mod:-- | Sp:Calculator     | --
+[RAW] handle=0x0032 len= 2 data: 00 00
 ```
 
 If a key produces neither an ASCII character nor a known `SpecialKey`, the inspector flags it with `<--- [UNMAPPED KEY!]` or `<--- [UNMAPPED CONSUMER!]` and records its code so you can review all missing keys at once by pressing **`BtnB`**.
@@ -215,9 +219,9 @@ Source: `examples/KeyReleaseEvents/KeyReleaseEvents.ino`
 
 Demonstrates how to opt in to key-up events (`setKeyReleaseEvents(true)`) and track currently held keys in real time without interfering with standard `ev.ascii` text input.
 
-* **Unified event queue:** Processes both key-down (`ev.pressed == true`) and key-up (`ev.pressed == false`) events in order through `pollEvent()`.
-* **Safe coexistence with text input:** Because key-up events always set `ev.ascii = 0` (including `Enter`, `Backspace`, and `Tab`), code checking `ev.ascii != 0` never prints characters twice.
-* **Physical key tracking (`HeldKeyTracker`):** Matches released keys by `ev.keycode` (standard keys) or `ev.consumerCode` (media keys) rather than `ev.ascii`, handling N-key rollover, mid-press `Shift` changes, and synthetic release events on BLE disconnect.
+- **Unified event queue:** Processes both key-down (`ev.pressed == true`) and key-up (`ev.pressed == false`) events in order through `pollEvent()`.
+- **Safe coexistence with text input:** Because key-up events always set `ev.ascii = 0` (including `Enter`, `Backspace`, and `Tab`), code checking `ev.ascii != 0` never prints characters twice.
+- **Physical key tracking (`HeldKeyTracker`):** Matches released keys by `ev.keycode` (standard keys) or `ev.consumerCode` (media keys) rather than `ev.ascii`, handling N-key rollover, mid-press `Shift` changes, and synthetic release events on BLE disconnect.
 
 ### Serial commands
 
@@ -225,7 +229,7 @@ Send single-character commands from the Serial Monitor (`115200` bps):
 
 | Command | Action |
 | --- | --- |
-| **`p`** | Starts a 30-second pairing scan or cancels an active scan. |
+| **`p`** | Starts a 30-second pairing scan or cancels an active scan / passcode wait. |
 | **`u`** | Calls `requestUnpair()` to disconnect and erase all saved BLE bonds and cached NVS device names. |
 | **`r`** | Toggles `setKeyReleaseEvents(true / false)` at runtime to compare default vs. key-release behavior. |
 | **`l`** | Toggles keymap decoding at runtime between `Layout::US` and `Layout::JIS`. |
@@ -240,6 +244,6 @@ Commands: [p] Pair/Cancel  [u] Unpair  [r] Toggle Release  [l] US/JIS
 [DOWN] key=0x05 mod=0x00 special=None(0) ascii=0x62 ('b')   | Held: [0x04 0x05]
 [UP  ] key=0x04 mod=0x00 special=None(0) ascii=0x00 (none)  | Held: [0x05]
 [UP  ] key=0x05 mod=0x00 special=None(0) ascii=0x00 (none)  | Held: (none)
-[DOWN] consumer=0x00EA special=VolumeDown(46) ascii=0x00 (none)  | Held: [Consumer:0x00EA]
-[UP  ] consumer=0x00EA special=VolumeDown(46) ascii=0x00 (none)  | Held: (none)
+[DOWN] consumer=0x00EA special=VolumeDown(47) ascii=0x00 (none)  | Held: [Consumer:0x00EA]
+[UP  ] consumer=0x00EA special=VolumeDown(47) ascii=0x00 (none)  | Held: (none)
 ```

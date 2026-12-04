@@ -46,6 +46,7 @@ const char* specialKeyName(BleKbdHost::SpecialKey sp) {
         case BleKbdHost::SpecialKey::Down:             return "Down";
         case BleKbdHost::SpecialKey::Up:               return "Up";
         case BleKbdHost::SpecialKey::CapsLock:         return "CapsLock";
+        case BleKbdHost::SpecialKey::NumLock:          return "NumLock";
         case BleKbdHost::SpecialKey::F1:               return "F1";
         case BleKbdHost::SpecialKey::F2:               return "F2";
         case BleKbdHost::SpecialKey::F3:               return "F3";
@@ -75,10 +76,12 @@ const char* specialKeyName(BleKbdHost::SpecialKey sp) {
         case BleKbdHost::SpecialKey::VolumeMute:       return "VolMute";
         case BleKbdHost::SpecialKey::VolumeUp:         return "VolUp";
         case BleKbdHost::SpecialKey::VolumeDown:       return "VolDown";
+        case BleKbdHost::SpecialKey::Calculator:       return "Calculator";
         case BleKbdHost::SpecialKey::AcSearch:         return "AcSearch";
         case BleKbdHost::SpecialKey::AcHome:           return "AcHome";
         case BleKbdHost::SpecialKey::AcBack:           return "AcBack";
         case BleKbdHost::SpecialKey::AcForward:        return "AcForward";
+        case BleKbdHost::SpecialKey::AcShowAllWindows: return "ShowAllWin";
         case BleKbdHost::SpecialKey::Power:            return "Power";
         case BleKbdHost::SpecialKey::HankakuZenkaku:   return "HanZen";
         case BleKbdHost::SpecialKey::Muhenkan:         return "Muhenkan";
@@ -139,9 +142,10 @@ void drawInspector(const BleKbdHost::KeyEvent* ev) {
     M5.Display.drawRect(0, 28, 320, 68, TFT_CYAN);
 
     const char* layoutStr = (keyboard.getLayout() == BleKbdHost::Layout::JIS) ? "JIS" : "US";
+    const char* numStr    = keyboard.getNumLock() ? "ON" : "OFF";
     M5.Display.setTextSize(1);
     M5.Display.setTextColor(TFT_YELLOW, TFT_NAVY);
-    M5.Display.drawString(String("Layout: ") + layoutStr + "  [BtnA:Switch  BtnB:Clear]", 8, 32);
+    M5.Display.drawString(String("Layout: ") + layoutStr + "   NumLock: " + numStr, 8, 32);
 
     if (!ev) {
         M5.Display.setTextSize(2);
@@ -153,6 +157,8 @@ void drawInspector(const BleKbdHost::KeyEvent* ev) {
     // Show decoded char or special key name
     String charDisp;
     uint16_t outColor = TFT_GREEN;
+    bool isNoOpNum5 = (!ev->isConsumer() && ev->keycode == 0x5D && !keyboard.getNumLock());
+
     if (ev->ascii >= 0x20 && ev->ascii <= 0x7E) {
         charDisp = String("'") + ev->ascii + "' (0x" + String((uint8_t)ev->ascii, HEX) + ")";
     } else if (ev->special != BleKbdHost::SpecialKey::None) {
@@ -160,6 +166,9 @@ void drawInspector(const BleKbdHost::KeyEvent* ev) {
         outColor = TFT_CYAN;
     } else if (ev->ascii != 0) {
         charDisp = String("CTRL (0x") + String((uint8_t)ev->ascii, HEX) + ")";
+    } else if (isNoOpNum5) {
+        charDisp = "(Num5: no-op)";
+        outColor = TFT_LIGHTGREY;
     } else {
         charDisp = "(unmapped)";
         outColor = TFT_ORANGE;
@@ -366,7 +375,8 @@ void loop() {
 
         // Print detailed log to Serial Monitor
         const char* lay = (keyboard.getLayout() == BleKbdHost::Layout::JIS) ? "JIS" : "US ";
-        bool isUnmapped = (ev.ascii == 0 && ev.special == BleKbdHost::SpecialKey::None);
+        bool isNoOpNum5 = (!ev.isConsumer() && ev.keycode == 0x5D && !keyboard.getNumLock());
+        bool isUnmapped = (ev.ascii == 0 && ev.special == BleKbdHost::SpecialKey::None && !isNoOpNum5);
 
         if (ev.isConsumer()) {
             if (isUnmapped) {

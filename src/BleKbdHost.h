@@ -34,6 +34,7 @@ class BleKbdHost {
         Down,
         Up,
         CapsLock,
+        NumLock,
         HankakuZenkaku,
         Muhenkan,
         Henkan,
@@ -60,10 +61,12 @@ class BleKbdHost {
         VolumeMute,
         VolumeUp,
         VolumeDown,
+        Calculator,
         AcSearch,
         AcHome,
         AcBack,
-        AcForward
+        AcForward,
+        AcShowAllWindows
     };
     
     enum class Layout : uint8_t {
@@ -129,9 +132,11 @@ class BleKbdHost {
     bool getKeyReleaseEvents() const;
     bool sendLedReport(uint8_t ledMask);
     
-    // --- Keyboard Layout ---
+    // --- Keyboard Layout & Keypad Mode ---
     void setLayout(Layout layout);
     Layout getLayout() const;
+    void setNumLock(bool enable);
+    bool getNumLock() const;
     
     // --- Diagnostic & Raw HID Report Callbacks ---
     using RawReportCallback = void (*)(uint16_t handle, const uint8_t* data, size_t len);

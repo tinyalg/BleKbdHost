@@ -491,6 +491,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             return false;
         }
 
+        uint32_t linkUpMs = millis();
         if (isDebugEnabled()) {
             NimBLEConnInfo info = pClient->getConnInfo();
             logf("[BLE] Link Up       : MTU=%u, Interval=%.2fms, Latency=%u, Timeout=%ums",
@@ -599,11 +600,19 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         if (pProto && (pProto->canWriteNoResponse() || pProto->canWrite())) {
             uint8_t reportMode = 0x01;
             bool ok = pProto->writeValue(&reportMode, 1, !pProto->canWriteNoResponse());
-            logf("[HID] Protocol Mode : set to Report Mode (0x01) -> %s", ok ? "OK" : "FAILED");
+            if (wantDebug) {
+                NimBLEConnInfo pInfo = pClient->getConnInfo();
+                logf("[HID] Protocol Mode : Report Mode (0x01) -> %s (t=+%lums, Interval=%.2fms, Latency=%u)",
+                     ok ? "OK" : "FAILED",
+                     (unsigned long)(millis() - linkUpMs),
+                     pInfo.getConnInterval() * 1.25f,
+                     (unsigned)pInfo.getConnLatency());
+            }
         } else {
-            logf("[HID] Protocol Mode : 0x2A4E not present (default Report Mode)");
+            logf("[HID] Protocol Mode : 0x2A4E not present (t=+%lums)",
+                 (unsigned long)(millis() - linkUpMs));
         }
-        
+
         // 3. Inspect and subscribe to Notify-capable Input Reports (0x2A4D)
         const auto& chars = pHidSvc->getCharacteristics(true);
         for (auto* pChr : chars) {
@@ -675,8 +684,17 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         if (pBootOut && (pBootOut->canWrite() || pBootOut->canWriteNoResponse())) {
             pLedOutChar = pBootOut;
         }
-        logf("[HID] Summary       : Subscribed=%d, BootLedOut(0x2A32)=%s",
-             subscribedCount, pLedOutChar ? "found" : "none");
+        if (wantDebug) {
+            NimBLEConnInfo endInfo = pClient->getConnInfo();
+            logf("[HID] Summary       : Subscribed=%d, BootLedOut(0x2A32)=%s (t=+%lums)",
+                 subscribedCount,
+                 pLedOutChar ? "found" : "none",
+                 (unsigned long)(millis() - linkUpMs));
+            logf("[BLE] Link After HID: Interval=%.2fms, Latency=%u, Timeout=%ums",
+                 endInfo.getConnInterval() * 1.25f,
+                 (unsigned)endInfo.getConnLatency(),
+                 (unsigned)(endInfo.getConnTimeout() * 10));
+        }
         
         // 5. Disconnect and fail if no characteristics were subscribed
         if (subscribedCount == 0) {

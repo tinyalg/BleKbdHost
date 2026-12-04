@@ -22,59 +22,71 @@ void recordUnmapped(bool isConsumer, uint16_t code) {
     }
 }
 
+const char* errorName(BleKbdHost::Error err) {
+    switch (err) {
+        case BleKbdHost::Error::None:            return "None";
+        case BleKbdHost::Error::PairingTimeout:  return "PairingTimeout";
+        case BleKbdHost::Error::ConnectFailed:   return "ConnectFailed";
+        case BleKbdHost::Error::AuthFailed:      return "AuthFailed";
+        case BleKbdHost::Error::NoHidService:    return "NoHidService";
+        case BleKbdHost::Error::SubscribeFailed: return "SubscribeFailed";
+        default:                                 return "Unknown";
+    }
+}
+
 const char* specialKeyName(BleKbdHost::SpecialKey sp) {
     switch (sp) {
-        case BleKbdHost::SpecialKey::Enter:          return "Enter";
-        case BleKbdHost::SpecialKey::Backspace:      return "Backspace";
-        case BleKbdHost::SpecialKey::Tab:            return "Tab";
-        case BleKbdHost::SpecialKey::Escape:         return "Escape";
-        case BleKbdHost::SpecialKey::Delete:         return "Delete";
-        case BleKbdHost::SpecialKey::Right:          return "Right";
-        case BleKbdHost::SpecialKey::Left:           return "Left";
-        case BleKbdHost::SpecialKey::Down:           return "Down";
-        case BleKbdHost::SpecialKey::Up:             return "Up";
-        case BleKbdHost::SpecialKey::CapsLock:       return "CapsLock";
-        case BleKbdHost::SpecialKey::F1:             return "F1";
-        case BleKbdHost::SpecialKey::F2:             return "F2";
-        case BleKbdHost::SpecialKey::F3:             return "F3";
-        case BleKbdHost::SpecialKey::F4:             return "F4";
-        case BleKbdHost::SpecialKey::F5:             return "F5";
-        case BleKbdHost::SpecialKey::F6:             return "F6";
-        case BleKbdHost::SpecialKey::F7:             return "F7";
-        case BleKbdHost::SpecialKey::F8:             return "F8";
-        case BleKbdHost::SpecialKey::F9:             return "F9";
-        case BleKbdHost::SpecialKey::F10:            return "F10";
-        case BleKbdHost::SpecialKey::F11:            return "F11";
-        case BleKbdHost::SpecialKey::F12:            return "F12";
-        case BleKbdHost::SpecialKey::PrintScreen:    return "PrintScreen";
-        case BleKbdHost::SpecialKey::ScrollLock:     return "ScrollLock";
-        case BleKbdHost::SpecialKey::Pause:          return "Pause";
-        case BleKbdHost::SpecialKey::Insert:         return "Insert";
-        case BleKbdHost::SpecialKey::Home:           return "Home";
-        case BleKbdHost::SpecialKey::PageUp:         return "PageUp";
-        case BleKbdHost::SpecialKey::End:            return "End";
-        case BleKbdHost::SpecialKey::PageDown:       return "PageDown";
-        case BleKbdHost::SpecialKey::BrightnessUp:   return "BrightUp";
-        case BleKbdHost::SpecialKey::BrightnessDown: return "BrightDown";
-        case BleKbdHost::SpecialKey::MediaNext:      return "MediaNext";
-        case BleKbdHost::SpecialKey::MediaPrev:      return "MediaPrev";
-        case BleKbdHost::SpecialKey::MediaStop:      return "MediaStop";
-        case BleKbdHost::SpecialKey::MediaPlayPause: return "PlayPause";
-        case BleKbdHost::SpecialKey::VolumeMute:     return "VolMute";
-        case BleKbdHost::SpecialKey::VolumeUp:       return "VolUp";
-        case BleKbdHost::SpecialKey::VolumeDown:     return "VolDown";
-        case BleKbdHost::SpecialKey::AcSearch:       return "AcSearch";
-        case BleKbdHost::SpecialKey::AcHome:         return "AcHome";
-        case BleKbdHost::SpecialKey::AcBack:         return "AcBack";
-        case BleKbdHost::SpecialKey::AcForward:      return "AcForward";
+        case BleKbdHost::SpecialKey::Enter:            return "Enter";
+        case BleKbdHost::SpecialKey::Backspace:        return "Backspace";
+        case BleKbdHost::SpecialKey::Tab:              return "Tab";
+        case BleKbdHost::SpecialKey::Escape:           return "Escape";
+        case BleKbdHost::SpecialKey::Delete:           return "Delete";
+        case BleKbdHost::SpecialKey::Right:            return "Right";
+        case BleKbdHost::SpecialKey::Left:             return "Left";
+        case BleKbdHost::SpecialKey::Down:             return "Down";
+        case BleKbdHost::SpecialKey::Up:               return "Up";
+        case BleKbdHost::SpecialKey::CapsLock:         return "CapsLock";
+        case BleKbdHost::SpecialKey::F1:               return "F1";
+        case BleKbdHost::SpecialKey::F2:               return "F2";
+        case BleKbdHost::SpecialKey::F3:               return "F3";
+        case BleKbdHost::SpecialKey::F4:               return "F4";
+        case BleKbdHost::SpecialKey::F5:               return "F5";
+        case BleKbdHost::SpecialKey::F6:               return "F6";
+        case BleKbdHost::SpecialKey::F7:               return "F7";
+        case BleKbdHost::SpecialKey::F8:               return "F8";
+        case BleKbdHost::SpecialKey::F9:               return "F9";
+        case BleKbdHost::SpecialKey::F10:              return "F10";
+        case BleKbdHost::SpecialKey::F11:              return "F11";
+        case BleKbdHost::SpecialKey::F12:              return "F12";
+        case BleKbdHost::SpecialKey::PrintScreen:      return "PrintScreen";
+        case BleKbdHost::SpecialKey::ScrollLock:       return "ScrollLock";
+        case BleKbdHost::SpecialKey::Pause:            return "Pause";
+        case BleKbdHost::SpecialKey::Insert:           return "Insert";
+        case BleKbdHost::SpecialKey::Home:             return "Home";
+        case BleKbdHost::SpecialKey::PageUp:           return "PageUp";
+        case BleKbdHost::SpecialKey::End:              return "End";
+        case BleKbdHost::SpecialKey::PageDown:         return "PageDown";
+        case BleKbdHost::SpecialKey::BrightnessUp:     return "BrightUp";
+        case BleKbdHost::SpecialKey::BrightnessDown:   return "BrightDown";
+        case BleKbdHost::SpecialKey::MediaNext:        return "MediaNext";
+        case BleKbdHost::SpecialKey::MediaPrev:        return "MediaPrev";
+        case BleKbdHost::SpecialKey::MediaStop:        return "MediaStop";
+        case BleKbdHost::SpecialKey::MediaPlayPause:   return "PlayPause";
+        case BleKbdHost::SpecialKey::VolumeMute:       return "VolMute";
+        case BleKbdHost::SpecialKey::VolumeUp:         return "VolUp";
+        case BleKbdHost::SpecialKey::VolumeDown:       return "VolDown";
+        case BleKbdHost::SpecialKey::AcSearch:         return "AcSearch";
+        case BleKbdHost::SpecialKey::AcHome:           return "AcHome";
+        case BleKbdHost::SpecialKey::AcBack:           return "AcBack";
+        case BleKbdHost::SpecialKey::AcForward:        return "AcForward";
         case BleKbdHost::SpecialKey::Power:            return "Power";
         case BleKbdHost::SpecialKey::HankakuZenkaku:   return "HanZen";
         case BleKbdHost::SpecialKey::Muhenkan:         return "Muhenkan";
         case BleKbdHost::SpecialKey::Henkan:           return "Henkan";
         case BleKbdHost::SpecialKey::KatakanaHiragana: return "KanaHira";
         case BleKbdHost::SpecialKey::Kana:             return "Kana";
-        case BleKbdHost::SpecialKey::Eisu:             return "Eisu";        
-        default:                                     return "None";
+        case BleKbdHost::SpecialKey::Eisu:             return "Eisu";
+        default:                                       return "None";
     }
 }
 
@@ -96,10 +108,19 @@ void drawTopBar(BleKbdHost::State state) {
             lastShownSec = keyboard.getPairingRemainingSec();
             label = String("PAIRING (") + lastShownSec + "s) [TAP:STOP]";
             break;
-        case BleKbdHost::State::Connecting:
-            bgColor = TFT_ORANGE;
-            label = "KB: CONNECTING...";
+        case BleKbdHost::State::Connecting: {
+            uint32_t passcode = 0;
+            if (keyboard.getActivePasscode(passcode)) {
+                bgColor = TFT_MAGENTA;
+                char buf[32];
+                snprintf(buf, sizeof(buf), "PASSCODE: %06lu [Enter]", (unsigned long)passcode);
+                label = buf;
+            } else {
+                bgColor = TFT_ORANGE;
+                label = "KB: CONNECTING...";
+            }
             break;
+        }
         case BleKbdHost::State::Connected:
             bgColor = TFT_DARKGREEN;
             label = String("KB: ") + keyboard.getDeviceName();
@@ -161,8 +182,8 @@ void drawInspector(const BleKbdHost::KeyEvent* ev) {
         snprintf(rawBuf, sizeof(rawBuf), "Cons:0x%04X Sp:%s",
                  ev->consumerCode, specialKeyName(ev->special));
     } else {
-    snprintf(rawBuf, sizeof(rawBuf), "Code:0x%02X Mod:%s Sp:%s",
-             ev->keycode, modStr.c_str(), specialKeyName(ev->special));
+        snprintf(rawBuf, sizeof(rawBuf), "Code:0x%02X Mod:%s Sp:%s",
+                 ev->keycode, modStr.c_str(), specialKeyName(ev->special));
     }
     M5.Display.setTextSize(1);
     M5.Display.setTextColor(TFT_WHITE, TFT_NAVY);
@@ -197,6 +218,7 @@ void setup() {
 
     keyboard.setLayout(BleKbdHost::Layout::US);
     keyboard.setRawReportCallback(onRawHidReport);
+    keyboard.setPasscodePairing(true);
     keyboard.begin();
 
     drawTopBar(keyboard.getState());
@@ -207,12 +229,13 @@ void setup() {
 void loop() {
     M5.update();
 
-    // Tap top bar to start/cancel pairing
+    // Tap top bar to start/cancel pairing (also cancels active passcode wait)
     auto touch = M5.Touch.getDetail();
     if (touch.wasPressed() && touch.y < 28) {
-        if (keyboard.getState() == BleKbdHost::State::PairingScan) {
+        BleKbdHost::State cur = keyboard.getState();
+        if (cur == BleKbdHost::State::PairingScan || cur == BleKbdHost::State::Connecting) {
             keyboard.cancelPairing();
-        } else if (!keyboard.isConnected()) {
+        } else if (cur != BleKbdHost::State::Connected) {
             keyboard.startPairing(30000);
         }
     }
@@ -252,15 +275,27 @@ void loop() {
         delay(300);
     }
 
-    // Update top status bar
+    // Update top status bar and log errors
     BleKbdHost::State st;
     if (keyboard.pollStateChange(st)) {
         drawTopBar(st);
+        if (st != BleKbdHost::State::Connected &&
+            keyboard.getLastError() != BleKbdHost::Error::None) {
+            Serial.printf("[Error] LastError=%s\n", errorName(keyboard.getLastError()));
+        }
     } else if (keyboard.getState() == BleKbdHost::State::PairingScan) {
         uint32_t sec = keyboard.getPairingRemainingSec();
         if (sec != lastShownSec) {
             drawTopBar(BleKbdHost::State::PairingScan);
         }
+    }
+
+    // Prompt 6-digit passcode when requested by keyboard
+    uint32_t passcode = 0;
+    if (keyboard.pollPasscode(passcode)) {
+        Serial.printf("\n>>> [PASSCODE] Type %06lu on your keyboard and press Enter <<<\n\n",
+                      (unsigned long)passcode);
+        drawTopBar(keyboard.getState());
     }
 
     // Process and inspect every key event
@@ -282,7 +317,7 @@ void loop() {
         bool isUnmapped = (ev.ascii == 0 && ev.special == BleKbdHost::SpecialKey::None);
 
         if (ev.isConsumer()) {
-        if (isUnmapped) {
+            if (isUnmapped) {
                 recordUnmapped(true, ev.consumerCode);
                 Serial.printf("%s    | Cons:0x%04X | Mod:-- | <--- [UNMAPPED CONSUMER!]\n",
                               lay, ev.consumerCode);
@@ -295,10 +330,10 @@ void loop() {
             Serial.printf("%s    | Key :0x%02X   | Mod:%02X | <--- [UNMAPPED KEY!]\n",
                           lay, ev.keycode, ev.modifier);
         } else {
-        char ch = (ev.ascii >= 0x20 && ev.ascii <= 0x7E) ? ev.ascii : ' ';
+            char ch = (ev.ascii >= 0x20 && ev.ascii <= 0x7E) ? ev.ascii : ' ';
             Serial.printf("%s    | Key :0x%02X   | Mod:%02X | Sp:%-14s | 0x%02X (%c)\n",
-                      lay, ev.keycode, ev.modifier, specialKeyName(ev.special),
-                      (uint8_t)ev.ascii, ch);
+                          lay, ev.keycode, ev.modifier, specialKeyName(ev.special),
+                          (uint8_t)ev.ascii, ch);
         }
     }
 

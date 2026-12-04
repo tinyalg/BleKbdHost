@@ -8,6 +8,7 @@
 #include <freertos/semphr.h>
 #include <atomic>
 #include <cstring>
+#include <esp_random.h>
 
 #ifdef BLE_KBD_HOST_DEBUG
 #define BLE_KBD_LOG(...) Serial.printf(__VA_ARGS__)
@@ -169,6 +170,11 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
     std::atomic<Layout> layout{Layout::US};
     std::atomic<bool> emitRelease{false};
     std::atomic<RawReportCallback> rawCallback{nullptr};
+
+    std::atomic<bool> passcodePairing{false};
+    std::atomic<uint32_t> activePasscode{0};
+    std::atomic<bool> passcodeActive{false};
+    std::atomic<bool> passcodePending{false};
     
     bool started = false;
     bool pairingMode = false;
@@ -196,6 +202,20 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         State prev = state.exchange(next, std::memory_order_acq_rel);
         if (prev != next) {
             stateChanged.store(true, std::memory_order_release);
+        }
+    }
+
+    void clearPasscode() {
+        passcodeActive.store(false, std::memory_order_release);
+        passcodePending.store(false, std::memory_order_release);
+        activePasscode.store(0, std::memory_order_release);
+    }
+
+    void abortConnectingIfNeeded() {
+        if (started &&
+            state.load(std::memory_order_acquire) == State::Connecting &&
+            pClient && pClient->isConnected()) {
+            pClient->disconnect();
         }
     }
     
@@ -232,8 +252,29 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
     void onResult(const NimBLEAdvertisedDevice* advertisedDevice) override {
         checkAdvertisedDevice(advertisedDevice, true);
     }
+
+    uint32_t onPassKeyDisplay(NimBLEConnInfo& connInfo) override {
+        (void)connInfo;
+        // Generate 6-digit passcode without leading zero (100000..999999)
+        uint32_t code = 100000 + (esp_random() % 900000);
+        activePasscode.store(code, std::memory_order_release);
+        passcodeActive.store(true, std::memory_order_release);
+        passcodePending.store(true, std::memory_order_release);
+        BLE_KBD_LOG("[BleKbdHost] Passcode requested: %06lu\n", (unsigned long)code);
+        return code;
+    }
+
+    void onAuthenticationComplete(NimBLEConnInfo& connInfo) override {
+        clearPasscode();
+        if (!connInfo.isEncrypted()) {
+            BLE_KBD_LOG("[BleKbdHost] Authentication failed\n");
+        }
+    }
     
     void onDisconnect(NimBLEClient* client, int reason) override {
+        (void)client;
+        (void)reason;
+        clearPasscode();
         if (emitRelease.load(std::memory_order_acquire) && eventQueue) {
             for (size_t j = 0; j < sizeof(prevKeys); j++) {
                 if (prevKeys[j] >= 0x04) {
@@ -306,6 +347,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
     }
     
     bool connectToTarget(const NimBLEAddress& addr, bool fromPairingScan) {
+        clearPasscode();
         setState(State::Connecting);
         
         if (fromPairingScan && isPeerBonded(addr)) {
@@ -325,14 +367,20 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             connected = pClient->connect(toBaseAddress(addr));
         }
         if (!connected) {
+            clearPasscode();
             BLE_KBD_LOG("[BleKbdHost] connect() failed\n");
-            lastError.store(Error::ConnectFailed, std::memory_order_release);
+            if (!cancelPairRequested.load(std::memory_order_acquire) &&
+                !unpairRequested.load(std::memory_order_acquire) &&
+                !pairRequested.load(std::memory_order_acquire)) {
+                lastError.store(Error::ConnectFailed, std::memory_order_release);
+            }
             return false;
         }
         
         // Verify HID service (0x1812) exists before initiating pairing/encryption
         NimBLERemoteService* pHidSvc = pClient->getService(UUID_HID_SERVICE);
         if (!pHidSvc) {
+            clearPasscode();
             lastError.store(Error::NoHidService, std::memory_order_release);
             pClient->disconnect();
             return false;
@@ -340,11 +388,17 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         
         // Encrypt and bond after confirming it is an HID device
         if (!pClient->secureConnection()) {
+            clearPasscode();
             BLE_KBD_LOG("[BleKbdHost] secureConnection() failed\n");
-            lastError.store(Error::AuthFailed, std::memory_order_release);
+            if (!cancelPairRequested.load(std::memory_order_acquire) &&
+                !unpairRequested.load(std::memory_order_acquire) &&
+                !pairRequested.load(std::memory_order_acquire)) {
+                lastError.store(Error::AuthFailed, std::memory_order_release);
+            }
             pClient->disconnect();
             return false;
         }
+        clearPasscode();
         
         // Resolve device name (Advertised -> GAP 0x2A00 -> NVS history -> MAC address)
         if (candidateName[0] != '\0') {
@@ -696,6 +750,13 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
                 
                 if (!self->connectToTarget(addr, wasPairing)) {
                     self->disconnectedFlag.store(false, std::memory_order_release);
+
+                    // Skip retry delay if aborted by cancel, unpair, or a new pairing request
+                    if (self->cancelPairRequested.load(std::memory_order_acquire) ||
+                        self->unpairRequested.load(std::memory_order_acquire) ||
+                        self->pairRequested.load(std::memory_order_acquire)) {
+                        continue;
+                    }
                     
                     // Resume pairing scan if time remains; otherwise return to default standby
                     TickType_t deadline = self->pairingDeadlineTick.load(std::memory_order_acquire);
@@ -738,31 +799,49 @@ void BleKbdHost::begin(const char* hostName, bool initBleStack) {
     
     if (initBleStack) {
         NimBLEDevice::init(hostName);
-        NimBLEDevice::setSecurityAuth(true, false, true);
-        NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT);
+        bool usePasscode = impl_->passcodePairing.load(std::memory_order_acquire);
+        NimBLEDevice::setSecurityAuth(true, usePasscode, true);
+        NimBLEDevice::setSecurityIOCap(
+            usePasscode ? BLE_HS_IO_DISPLAY_ONLY : BLE_HS_IO_NO_INPUT_OUTPUT);
         NimBLEDevice::setSecurityInitKey(BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID);
         NimBLEDevice::setSecurityRespKey(BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID);
     }
     
+    // Pre-create client before workerTask starts so disconnect() is thread-safe during Connecting
+    impl_->pClient = NimBLEDevice::createClient();
+    impl_->pClient->setClientCallbacks(impl_, false);
+    impl_->pClient->setConnectTimeout(6000);
+
     NimBLEScan* pScan = NimBLEDevice::getScan();
     pScan->setScanCallbacks(impl_, false);
     
     xTaskCreate(Impl::workerTask, "BleKbTask", 6144, impl_, 1, &impl_->taskHandle);
 }
 
+void BleKbdHost::setPasscodePairing(bool enable) {
+    impl_->passcodePairing.store(enable, std::memory_order_release);
+}
+
+bool BleKbdHost::getPasscodePairing() const {
+    return impl_->passcodePairing.load(std::memory_order_acquire);
+}
+
 void BleKbdHost::startPairing(uint32_t timeoutMs) {
     impl_->pairingReqTimeoutMs.store(timeoutMs, std::memory_order_release);
     impl_->pairRequested.store(true, std::memory_order_release);
+    impl_->abortConnectingIfNeeded();
     impl_->notifyWorker();
 }
 
 void BleKbdHost::cancelPairing() {
     impl_->cancelPairRequested.store(true, std::memory_order_release);
+    impl_->abortConnectingIfNeeded();
     impl_->notifyWorker();
 }
 
 void BleKbdHost::requestUnpair() {
     impl_->unpairRequested.store(true, std::memory_order_release);
+    impl_->abortConnectingIfNeeded();
     impl_->notifyWorker();
 }
 
@@ -821,6 +900,22 @@ const char* BleKbdHost::getDeviceName() const {
 
 BleKbdHost::Error BleKbdHost::getLastError() const {
     return impl_->lastError.load(std::memory_order_acquire);
+}
+
+bool BleKbdHost::pollPasscode(uint32_t& outPasscode) {
+    if (impl_->passcodePending.exchange(false, std::memory_order_acq_rel)) {
+        outPasscode = impl_->activePasscode.load(std::memory_order_acquire);
+        return true;
+    }
+    return false;
+}
+
+bool BleKbdHost::getActivePasscode(uint32_t& outPasscode) const {
+    if (impl_->passcodeActive.load(std::memory_order_acquire)) {
+        outPasscode = impl_->activePasscode.load(std::memory_order_acquire);
+        return true;
+    }
+    return false;
 }
 
 bool BleKbdHost::pollEvent(KeyEvent& outEvent) {

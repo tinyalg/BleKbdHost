@@ -133,9 +133,12 @@ class BleKbdHost {
     void setLayout(Layout layout);
     Layout getLayout() const;
     
-    // --- Raw HID Report Callback (For Debugging / Custom Handling) ---
+    // --- Diagnostic & Raw HID Report Callbacks ---
     using RawReportCallback = void (*)(uint16_t handle, const uint8_t* data, size_t len);
     void setRawReportCallback(RawReportCallback cb);
+
+    using DebugLogCallback = void (*)(const char* message);
+    void setDebugLogCallback(DebugLogCallback cb);
 
     private:
     struct Impl;

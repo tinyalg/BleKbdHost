@@ -7,14 +7,10 @@
 #include <freertos/queue.h>
 #include <freertos/semphr.h>
 #include <atomic>
+#include <cstdarg>
+#include <cstdio>
 #include <cstring>
 #include <esp_random.h>
-
-#ifdef BLE_KBD_HOST_DEBUG
-#define BLE_KBD_LOG(...) Serial.printf(__VA_ARGS__)
-#else
-#define BLE_KBD_LOG(...) do {} while (0)
-#endif
 
 namespace {
     const NimBLEUUID UUID_GAP_SERVICE((uint16_t)0x1800);
@@ -25,6 +21,7 @@ namespace {
     const NimBLEUUID UUID_BOOT_KB_OUTPUT((uint16_t)0x2A32);
     const NimBLEUUID UUID_HID_REPORT((uint16_t)0x2A4D);
     const NimBLEUUID UUID_PROTOCOL_MODE((uint16_t)0x2A4E);
+    const NimBLEUUID UUID_REPORT_REF((uint16_t)0x2908);
 
     const char* NVS_NAMESPACE = "blekbdhost";
     
@@ -64,6 +61,43 @@ namespace {
         '\n', 0x1B, '\b', '\t', ' ', '=', '~', '`', '{', '}',
         '}', '+', '*', 0, '<', '>', '?'
     };
+
+    const char* addrTypeStr(uint8_t type) {
+        switch (type) {
+            case 0:  return "PUBLIC";
+            case 1:  return "RANDOM";
+            case 2:  return "PUBLIC_ID";
+            case 3:  return "RANDOM_ID";
+            default: return "UNKNOWN";
+        }
+    }
+
+    const char* reportTypeStr(int repType) {
+        switch (repType) {
+            case 1:  return "Input";
+            case 2:  return "Output";
+            case 3:  return "Feature";
+            default: return "Unknown";
+        }
+    }
+
+    const char* disconnectReasonStr(int reason) {
+        // NimBLE host HCI errors are typically 0x200 + HCI error code
+        int hci = (reason >= 0x200 && reason < 0x300) ? (reason & 0xFF) : reason;
+        switch (hci) {
+            case 0x05: return "Auth Failure";
+            case 0x08: return "Connection Timeout";
+            case 0x13: return "Remote User Terminated";
+            case 0x14: return "Remote Low Resources";
+            case 0x15: return "Remote Power Off";
+            case 0x16: return "Local Host Terminated";
+            case 0x1A: return "Unsupported Remote Feature";
+            case 0x3B: return "Unacceptable Conn Params";
+            case 0x3D: return "MIC Failure (Bad Key)";
+            case 0x3E: return "Conn Failed to Establish";
+            default:   return (reason == 14) ? "Host Timeout" : "Other";
+        }
+    }
     
     // Normalize resolved address types (2: PUBLIC_ID, 3: RANDOM_ID) to base types (0: PUBLIC, 1: RANDOM)
     NimBLEAddress toBaseAddress(const NimBLEAddress& addr) {
@@ -155,6 +189,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
     
     NimBLEAddress targetAddress{};
     char candidateName[32] = {0};
+    int candidateRssi = 0;
     std::atomic<bool> hasTarget{false};
     
     std::atomic<State> state{State::Idle};
@@ -170,11 +205,14 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
     std::atomic<Layout> layout{Layout::US};
     std::atomic<bool> emitRelease{false};
     std::atomic<RawReportCallback> rawCallback{nullptr};
+    std::atomic<DebugLogCallback> debugCallback{nullptr};
 
     std::atomic<bool> passcodePairing{false};
     std::atomic<uint32_t> activePasscode{0};
     std::atomic<bool> passcodeActive{false};
     std::atomic<bool> passcodePending{false};
+    std::atomic<bool> passcodeTriggeredInConn{false};
+    std::atomic<bool> peerWasBondedBeforeConn{false};
     
     bool started = false;
     bool pairingMode = false;
@@ -192,6 +230,35 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         if (taskHandle) vTaskDelete(taskHandle);
         if (wakeSem) vSemaphoreDelete(wakeSem);
         if (eventQueue) vQueueDelete(eventQueue);
+    }
+
+    bool isDebugEnabled() const {
+#ifdef BLE_KBD_HOST_DEBUG
+        return true;
+#else
+        return debugCallback.load(std::memory_order_acquire) != nullptr;
+#endif
+    }
+
+    void logf(const char* fmt, ...) const {
+        auto cb = debugCallback.load(std::memory_order_acquire);
+#ifndef BLE_KBD_HOST_DEBUG
+        if (!cb) return;
+#endif
+        char buf[192];
+        va_list args;
+        va_start(args, fmt);
+        vsnprintf(buf, sizeof(buf), fmt, args);
+        va_end(args);
+
+        if (cb) {
+            cb(buf);
+        }
+#ifdef BLE_KBD_HOST_DEBUG
+        else {
+            Serial.println(buf);
+        }
+#endif
     }
     
     void notifyWorker() {
@@ -235,6 +302,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         
         if (match) {
             targetAddress = advertisedDevice->getAddress();
+            candidateRssi = advertisedDevice->getRSSI();
             std::string name = advertisedDevice->getName();
             strncpy(candidateName, name.c_str(), sizeof(candidateName) - 1);
             candidateName[sizeof(candidateName) - 1] = '\0';
@@ -257,24 +325,55 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         (void)connInfo;
         // Generate 6-digit passcode without leading zero (100000..999999)
         uint32_t code = 100000 + (esp_random() % 900000);
+        passcodeTriggeredInConn.store(true, std::memory_order_release);
         activePasscode.store(code, std::memory_order_release);
         passcodeActive.store(true, std::memory_order_release);
         passcodePending.store(true, std::memory_order_release);
-        BLE_KBD_LOG("[BleKbdHost] Passcode requested: %06lu\n", (unsigned long)code);
+        logf("[SMP] Passcode Req  : %06lu (Peer=KeyboardOnly/KeyboardDisplay, MITM active)",
+             (unsigned long)code);
         return code;
     }
 
     void onAuthenticationComplete(NimBLEConnInfo& connInfo) override {
         clearPasscode();
-        if (!connInfo.isEncrypted()) {
-            BLE_KBD_LOG("[BleKbdHost] Authentication failed\n");
+        bool enc  = connInfo.isEncrypted();
+        bool auth = connInfo.isAuthenticated();
+        bool bond = connInfo.isBonded();
+        uint8_t keySize = connInfo.getSecKeySize();
+        bool usedPasscode = passcodeTriggeredInConn.load(std::memory_order_acquire);
+        bool wasPreBonded = peerWasBondedBeforeConn.load(std::memory_order_acquire);
+        bool hostPasscode = passcodePairing.load(std::memory_order_acquire);
+
+        const char* modeDesc = "Unknown";
+        if (!enc) {
+            modeDesc = "FAILED (Link Unencrypted)";
+        } else if (usedPasscode && auth) {
+            modeDesc = "Passcode Entry (MITM Protected, Peer=KeyboardOnly)";
+        } else if (wasPreBonded && !usedPasscode) {
+            modeDesc = auth ? "Saved Bond LTK Re-encryption (MITM Bond)"
+                            : "Saved Bond LTK Re-encryption (Just Works Bond)";
+        } else if (!auth) {
+            modeDesc = hostPasscode
+                ? "Just Works Fallback (Peer=NoInputNoOutput, Unauthenticated)"
+                : "Just Works (Host=NoInputNoOutput, Unauthenticated)";
+        } else {
+            modeDesc = "Authenticated Pairing";
         }
+
+        NimBLEAddress idAddr = connInfo.getIdAddress();
+        logf("[SMP] Auth Complete : Encrypted=%d, Authenticated(MITM)=%d, Bonded=%d, KeySize=%u",
+             enc ? 1 : 0, auth ? 1 : 0, bond ? 1 : 0, (unsigned)keySize);
+        logf("[SMP] Effective Mode: %s", modeDesc);
+        logf("[SMP] Identity Addr : %s (%s)",
+             idAddr.toString().c_str(), addrTypeStr(idAddr.getType()));
     }
     
     void onDisconnect(NimBLEClient* client, int reason) override {
         (void)client;
-        (void)reason;
         clearPasscode();
+        logf("[BLE] Disconnected  : reason=%d (0x%03X: %s)",
+             reason, (unsigned)(reason & 0xFFF), disconnectReasonStr(reason));
+
         if (emitRelease.load(std::memory_order_acquire) && eventQueue) {
             for (size_t j = 0; j < sizeof(prevKeys); j++) {
                 if (prevKeys[j] >= 0x04) {
@@ -309,8 +408,9 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         pairingMode = false;
         hasTarget.store(false, std::memory_order_release);
         NimBLEScan* pScan = NimBLEDevice::getScan();
+        int bonds = NimBLEDevice::getNumBonds();
         
-        if (NimBLEDevice::getNumBonds() > 0) {
+        if (bonds > 0) {
             setState(State::WaitingReconnect);
             if (pScan->isScanning()) pScan->stop();
             pScan->clearResults();
@@ -344,17 +444,30 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         pScan->setInterval(100);    // 100 ms scan interval
         pScan->setWindow(80);       // 80 ms scan window (80% duty cycle)
         pScan->start(0, false, true);
+        logf("[BLE] PairingScan   : Active scan started (timeout=%lums)", (unsigned long)timeoutMs);
     }
     
     bool connectToTarget(const NimBLEAddress& addr, bool fromPairingScan) {
         clearPasscode();
+        passcodeTriggeredInConn.store(false, std::memory_order_release);
         setState(State::Connecting);
         
-        if (fromPairingScan && isPeerBonded(addr)) {
+        bool alreadyBonded = isPeerBonded(addr);
+        if (fromPairingScan && alreadyBonded) {
+            logf("[BLE] Clearing existing bond for %s before re-pairing", addr.toString().c_str());
             NimBLEDevice::deleteBond(addr);
             NimBLEDevice::deleteBond(toBaseAddress(addr));
             removePeerNameFromNvs(addr);
+            alreadyBonded = false;
         }
+        peerWasBondedBeforeConn.store(alreadyBonded, std::memory_order_release);
+
+        logf("[BLE] Target Found  : name=\"%s\" addr=%s (%s) RSSI=%ddBm mode=%s",
+             candidateName[0] ? candidateName : "(none)",
+             addr.toString().c_str(),
+             addrTypeStr(addr.getType()),
+             candidateRssi,
+             fromPairingScan ? "PairingScan" : "Reconnect");
         
         if (!pClient) {
             pClient = NimBLEDevice::createClient();
@@ -364,11 +477,12 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         
         bool connected = pClient->connect(addr);
         if (!connected && addr.getType() >= 2) {
+            logf("[BLE] Retrying connect() with base address...");
             connected = pClient->connect(toBaseAddress(addr));
         }
         if (!connected) {
             clearPasscode();
-            BLE_KBD_LOG("[BleKbdHost] connect() failed\n");
+            logf("[BLE] connect() failed");
             if (!cancelPairRequested.load(std::memory_order_acquire) &&
                 !unpairRequested.load(std::memory_order_acquire) &&
                 !pairRequested.load(std::memory_order_acquire)) {
@@ -376,20 +490,36 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             }
             return false;
         }
+
+        if (isDebugEnabled()) {
+            NimBLEConnInfo info = pClient->getConnInfo();
+            logf("[BLE] Link Up       : MTU=%u, Interval=%.2fms, Latency=%u, Timeout=%ums",
+                 (unsigned)pClient->getMTU(),
+                 info.getConnInterval() * 1.25f,
+                 (unsigned)info.getConnLatency(),
+                 (unsigned)(info.getConnTimeout() * 10));
+        }
         
         // Verify HID service (0x1812) exists before initiating pairing/encryption
         NimBLERemoteService* pHidSvc = pClient->getService(UUID_HID_SERVICE);
         if (!pHidSvc) {
             clearPasscode();
+            logf("[HID] Service 0x1812 not found; disconnecting");
             lastError.store(Error::NoHidService, std::memory_order_release);
             pClient->disconnect();
             return false;
         }
         
         // Encrypt and bond after confirming it is an HID device
+        bool usePasscode = passcodePairing.load(std::memory_order_acquire);
+        logf("[SMP] Requesting encryption (Host IO=%s, MITM=%d, PreBonded=%d)...",
+             usePasscode ? "DisplayOnly" : "NoInputNoOutput",
+             usePasscode ? 1 : 0,
+             alreadyBonded ? 1 : 0);
+
         if (!pClient->secureConnection()) {
             clearPasscode();
-            BLE_KBD_LOG("[BleKbdHost] secureConnection() failed\n");
+            logf("[SMP] secureConnection() failed or canceled");
             if (!cancelPairRequested.load(std::memory_order_acquire) &&
                 !unpairRequested.load(std::memory_order_acquire) &&
                 !pairRequested.load(std::memory_order_acquire)) {
@@ -401,6 +531,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         clearPasscode();
         
         // Resolve device name (Advertised -> GAP 0x2A00 -> NVS history -> MAC address)
+        const char* nameSrc = "Advertised";
         if (candidateName[0] != '\0') {
             strncpy(peerName, candidateName, sizeof(peerName) - 1);
             peerName[sizeof(peerName) - 1] = '\0';
@@ -411,22 +542,29 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             if (!gapName.empty()) {
                 strncpy(peerName, gapName.c_str(), sizeof(peerName) - 1);
                 peerName[sizeof(peerName) - 1] = '\0';
+                nameSrc = "GAP 0x2A00";
             } else {
                 loadPeerNameFromNvs(addr, peerName, sizeof(peerName));
-                if (peerName[0] == '\0') {
+                if (peerName[0] != '\0') {
+                    nameSrc = "NVS Cache";
+                } else {
                     std::string mac = addr.toString();
                     strncpy(peerName, mac.c_str(), sizeof(peerName) - 1);
                     peerName[sizeof(peerName) - 1] = '\0';
+                    nameSrc = "MAC Fallback";
                 }
             }
         }
+        logf("[BLE] Device Name   : \"%s\" (source=%s)", peerName, nameSrc);
         
         auto notifyCb = [this](NimBLERemoteCharacteristic* pChr, uint8_t* pData, size_t len, bool isNotify) {
+            (void)isNotify;
             this->handleNotify(pChr->getHandle(), pData, len);
         };
 
         int subscribedCount = 0;
         pLedOutChar = nullptr;
+        const bool wantDebug = isDebugEnabled();
         
         // Reset report state and event queue before enabling notifications
         memset(prevKeys, 0, sizeof(prevKeys));
@@ -436,22 +574,87 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         // 1. Read Report Map (0x2A4B) once like macOS/Windows (required by many keyboards)
         NimBLERemoteCharacteristic* pMap = pHidSvc->getCharacteristic(UUID_REPORT_MAP);
         if (pMap && pMap->canRead()) {
-            pMap->readValue();
+            auto mapVal = pMap->readValue();
+            size_t mapLen = mapVal.size();
+            const uint8_t* mapBytes = reinterpret_cast<const uint8_t*>(mapVal.data());
+            logf("[HID] Report Map    : %u bytes (handle=0x%04X)",
+                 (unsigned)mapLen, pMap->getHandle());
+            if (wantDebug && mapLen > 0 && mapBytes) {
+                char hexLine[80];
+                for (size_t offset = 0; offset < mapLen; offset += 16) {
+                    int pos = snprintf(hexLine, sizeof(hexLine), "[HID]   Map[%03u]:", (unsigned)offset);
+                    size_t chunk = (mapLen - offset < 16) ? (mapLen - offset) : 16;
+                    for (size_t k = 0; k < chunk && pos < (int)sizeof(hexLine) - 4; k++) {
+                        pos += snprintf(hexLine + pos, sizeof(hexLine) - pos, " %02X", mapBytes[offset + k]);
+                    }
+                    logf("%s", hexLine);
+                }
+            }
+        } else {
+            logf("[HID] Report Map    : not readable");
         }
         
         // 2. Set Protocol Mode to Report Mode (0x01)
         NimBLERemoteCharacteristic* pProto = pHidSvc->getCharacteristic(UUID_PROTOCOL_MODE);
         if (pProto && (pProto->canWriteNoResponse() || pProto->canWrite())) {
             uint8_t reportMode = 0x01;
-            pProto->writeValue(&reportMode, 1, !pProto->canWriteNoResponse());
+            bool ok = pProto->writeValue(&reportMode, 1, !pProto->canWriteNoResponse());
+            logf("[HID] Protocol Mode : set to Report Mode (0x01) -> %s", ok ? "OK" : "FAILED");
+        } else {
+            logf("[HID] Protocol Mode : 0x2A4E not present (default Report Mode)");
         }
         
-        // 3. Subscribe to all Notify-capable Input Reports (0x2A4D)
+        // 3. Inspect and subscribe to Notify-capable Input Reports (0x2A4D)
         const auto& chars = pHidSvc->getCharacteristics(true);
         for (auto* pChr : chars) {
-            if (pChr->getUUID().equals(UUID_HID_REPORT) && pChr->canNotify()) {
-                if (pChr->subscribe(true, notifyCb)) {
+            if (!pChr->getUUID().equals(UUID_HID_REPORT)) continue;
+
+            int repId = -1;
+            int repType = -1;
+            char props[32] = {0};
+
+            if (wantDebug) {
+                int p = 0;
+                if (pChr->canRead())            p += snprintf(props + p, sizeof(props) - p, "R ");
+                if (pChr->canWrite())           p += snprintf(props + p, sizeof(props) - p, "W ");
+                if (pChr->canWriteNoResponse()) p += snprintf(props + p, sizeof(props) - p, "WNR ");
+                if (pChr->canNotify())          p += snprintf(props + p, sizeof(props) - p, "N ");
+                if (pChr->canIndicate())        p += snprintf(props + p, sizeof(props) - p, "I ");
+                if (p > 0 && props[p - 1] == ' ') props[p - 1] = '\0';
+
+                NimBLERemoteDescriptor* pRef = pChr->getDescriptor(UUID_REPORT_REF);
+                if (pRef) {
+                    auto refVal = pRef->readValue();
+                    const uint8_t* raw = reinterpret_cast<const uint8_t*>(refVal.data());
+                    if (refVal.size() >= 2) {
+                        repId   = raw[0];
+                        repType = raw[1];
+                    }
+                }
+            }
+
+            if (pChr->canNotify()) {
+                bool subOk = pChr->subscribe(true, notifyCb);
+                if (subOk) {
                     subscribedCount++;
+                }
+                if (wantDebug) {
+                    if (repId >= 0) {
+                        logf("[HID] Char 0x2A4D   : handle=0x%04X [%s] Ref(0x2908): ID=%d Type=%s(%d) -> %s",
+                             pChr->getHandle(), props, repId, reportTypeStr(repType), repType,
+                             subOk ? "Subscribed" : "Subscribe FAILED");
+                    } else {
+                        logf("[HID] Char 0x2A4D   : handle=0x%04X [%s] Ref(0x2908): none -> %s",
+                             pChr->getHandle(), props, subOk ? "Subscribed" : "Subscribe FAILED");
+                    }
+                }
+            } else if (wantDebug) {
+                if (repId >= 0) {
+                    logf("[HID] Char 0x2A4D   : handle=0x%04X [%s] Ref(0x2908): ID=%d Type=%s(%d)",
+                         pChr->getHandle(), props, repId, reportTypeStr(repType), repType);
+                } else {
+                    logf("[HID] Char 0x2A4D   : handle=0x%04X [%s] Ref(0x2908): none",
+                         pChr->getHandle(), props);
                 }
             }
         }
@@ -462,6 +665,8 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             if (pBootIn && pBootIn->canNotify()) {
                 if (pBootIn->subscribe(true, notifyCb)) {
                     subscribedCount++;
+                    logf("[HID] Fallback      : Subscribed to Boot Keyboard Input (0x2A22, handle=0x%04X)",
+                         pBootIn->getHandle());
                 }
             }
         }
@@ -470,6 +675,8 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         if (pBootOut && (pBootOut->canWrite() || pBootOut->canWriteNoResponse())) {
             pLedOutChar = pBootOut;
         }
+        logf("[HID] Summary       : Subscribed=%d, BootLedOut(0x2A32)=%s",
+             subscribedCount, pLedOutChar ? "found" : "none");
         
         // 5. Disconnect and fail if no characteristics were subscribed
         if (subscribedCount == 0) {
@@ -490,7 +697,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         strncpy(connectedAddrStr, addrStr.c_str(), sizeof(connectedAddrStr) - 1);
         connectedAddrStr[sizeof(connectedAddrStr) - 1] = '\0';
 
-        BLE_KBD_LOG("[BleKbdHost] Connected (%s), subscribed=%d\n", peerName, subscribedCount);
+        logf("[BLE] Ready         : Connected to \"%s\" [%s]", peerName, connectedAddrStr);
         lastError.store(Error::None, std::memory_order_release);
         pairingMode = false;
         setState(State::Connected);
@@ -703,6 +910,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             
             // 1. Handle unpair all request
             if (self->unpairRequested.exchange(false, std::memory_order_acq_rel)) {
+                self->logf("[BLE] Unpairing all saved keyboards...");
                 self->stopScan();
                 if (self->pClient && self->pClient->isConnected()) {
                     self->pClient->disconnect();
@@ -721,6 +929,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             
             // 2. Handle pairing cancel request
             if (self->cancelPairRequested.exchange(false, std::memory_order_acq_rel)) {
+                self->logf("[BLE] Pairing canceled by user");
                 self->stopScan();
                 self->enterDefaultStandby();
                 continue;
@@ -779,6 +988,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             if (self->state.load(std::memory_order_acquire) == State::PairingScan) {
                 TickType_t deadline = self->pairingDeadlineTick.load(std::memory_order_acquire);
                 if ((int32_t)(xTaskGetTickCount() - deadline) >= 0) {
+                    self->logf("[BLE] PairingScan timed out");
                     self->stopScan();
                     self->lastError.store(Error::PairingTimeout, std::memory_order_release);
                     self->enterDefaultStandby();
@@ -797,15 +1007,20 @@ void BleKbdHost::begin(const char* hostName, bool initBleStack) {
     if (impl_->started) return;
     impl_->started = true;
     
+    bool usePasscode = impl_->passcodePairing.load(std::memory_order_acquire);
     if (initBleStack) {
         NimBLEDevice::init(hostName);
-        bool usePasscode = impl_->passcodePairing.load(std::memory_order_acquire);
         NimBLEDevice::setSecurityAuth(true, usePasscode, true);
         NimBLEDevice::setSecurityIOCap(
             usePasscode ? BLE_HS_IO_DISPLAY_ONLY : BLE_HS_IO_NO_INPUT_OUTPUT);
         NimBLEDevice::setSecurityInitKey(BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID);
         NimBLEDevice::setSecurityRespKey(BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID);
     }
+    impl_->logf("[BLE] Host Security : initStack=%d, IO=%s, Bond=1, MITM=%d, SC=1, SavedBonds=%d",
+                initBleStack ? 1 : 0,
+                usePasscode ? "DisplayOnly" : "NoInputNoOutput",
+                usePasscode ? 1 : 0,
+                NimBLEDevice::getNumBonds());
     
     // Pre-create client before workerTask starts so disconnect() is thread-safe during Connecting
     impl_->pClient = NimBLEDevice::createClient();
@@ -954,4 +1169,8 @@ BleKbdHost::Layout BleKbdHost::getLayout() const {
 
 void BleKbdHost::setRawReportCallback(RawReportCallback cb) {
     impl_->rawCallback.store(cb, std::memory_order_release);
+}
+
+void BleKbdHost::setDebugLogCallback(DebugLogCallback cb) {
+    impl_->debugCallback.store(cb, std::memory_order_release);
 }

@@ -748,16 +748,25 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             return;
         }
 
-        if (length < 8) return;
-        
         uint8_t modifier = pData[0];
-        size_t keyOffset = 2; // Standard 8-byte format: [Mod, Reserved, Key1..Key6]
-        size_t keyCount  = 6;
-        
-        if (length == 11) {
+        size_t keyOffset = 0;
+        size_t keyCount  = 0;
+
+        if (length == 7) {
+            // 7-byte format without reserved byte (e.g., Logitech K250): [Mod, Key1..Key6]
+            keyOffset = 1;
+            keyCount  = 6;
+        } else if (length == 8) {
+            // Standard 8-byte format: [Mod, Reserved, Key1..Key6]
+            keyOffset = 2;
+            keyCount  = 6;
+        } else if (length == 11) {
             // 11-byte format (e.g., Buffalo): [Mod, Key1..Key10]
             keyOffset = 1;
             keyCount  = 10;
+        } else {
+            // Ignore vendor-specific reports (e.g., 19-byte Logitech HID++ on ID=17)
+            return;
         }
         
         if (keyOffset + keyCount > length) {

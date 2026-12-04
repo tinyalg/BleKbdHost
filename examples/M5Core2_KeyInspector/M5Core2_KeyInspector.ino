@@ -190,9 +190,44 @@ void drawInspector(const BleKbdHost::KeyEvent* ev) {
     M5.Display.drawString(rawBuf, 8, 76);
 }
 
+// BtnC state: 0 = Idle ("Unpair"), 1 = Holding ("Hold.."), 2 = Triggered ("Done!")
+void drawBottomBar(int btnCState = 0) {
+    const int y = 218;
+    const int h = 22;
+    M5.Display.fillRect(0, y - 2, 320, h + 2, TFT_BLACK);
+
+    auto drawTab = [&](int x, int w, const char* text, uint16_t bg, uint16_t fg) {
+        M5.Display.fillRoundRect(x, y, w, h, 4, bg);
+        M5.Display.drawRoundRect(x, y, w, h, 4, TFT_LIGHTGREY);
+        M5.Display.setTextDatum(MC_DATUM);
+        M5.Display.setTextSize(2);
+        M5.Display.setTextColor(fg, bg);
+        M5.Display.drawString(text, x + w / 2, y + h / 2);
+    };
+
+    const char* btnALabel = (keyboard.getLayout() == BleKbdHost::Layout::JIS) ? "JIS->US" : "US->JIS";
+    drawTab(2,   104, btnALabel, TFT_DARKGREY, TFT_WHITE);
+    drawTab(108, 104, "Clear",   TFT_DARKGREY, TFT_WHITE);
+
+    if (btnCState == 1) {
+        drawTab(214, 104, "Hold..", TFT_ORANGE, TFT_BLACK);
+    } else if (btnCState == 2) {
+        drawTab(214, 104, "Done!",  TFT_RED,    TFT_WHITE);
+    } else {
+        drawTab(214, 104, "Unpair", TFT_MAROON, TFT_WHITE);
+    }
+
+    // Restore default top-left datum for other draw functions
+    M5.Display.setTextDatum(TL_DATUM);
+}
+
 void clearTypingArea() {
-    M5.Display.fillRect(0, 100, 320, 140, TFT_BLACK);
+    M5.Display.fillRect(0, 100, 320, 116, TFT_BLACK);
     M5.Display.setCursor(0, 102);
+}
+
+void onDebugLog(const char* msg) {
+    Serial.println(msg);
 }
 
 void onRawHidReport(uint16_t handle, const uint8_t* data, size_t len) {
@@ -206,17 +241,19 @@ void onRawHidReport(uint16_t handle, const uint8_t* data, size_t len) {
 void setup() {
     Serial.begin(115200);
     delay(200);
-    Serial.println("\n=== BleKbdHost Full Key Verification ===");
-    Serial.println("Layout | Source      | Mod    | Special        | ASCII");
+    Serial.println("\n=== BleKbdHost Full Key & BLE/HID Inspector ===");
+    Serial.println("Controls: TopBar=Pair/Stop | BtnA=US/JIS | BtnB=Unmapped Summary | BtnC(1.5s)=Unpair");
+    Serial.println("--------------------------------------------------------------------------------");
 
     auto cfg = M5.config();
     M5.begin(cfg);
 
     M5.Display.fillScreen(TFT_BLACK);
-    M5.Display.setScrollRect(0, 100, 320, 140);
+    M5.Display.setScrollRect(0, 100, 320, 116); // Leave y=216..239 for bottom button bar
     M5.Display.setTextScroll(true);
 
     keyboard.setLayout(BleKbdHost::Layout::US);
+    keyboard.setDebugLogCallback(onDebugLog);
     keyboard.setRawReportCallback(onRawHidReport);
     keyboard.setPasscodePairing(true);
     keyboard.begin();
@@ -224,6 +261,7 @@ void setup() {
     drawTopBar(keyboard.getState());
     drawInspector(nullptr);
     clearTypingArea();
+    drawBottomBar();
 }
 
 void loop() {
@@ -247,6 +285,7 @@ void loop() {
                         : BleKbdHost::Layout::JIS;
         keyboard.setLayout(next);
         drawInspector(nullptr);
+        drawBottomBar();
         Serial.printf("--- Switched Layout to %s ---\n",
                       next == BleKbdHost::Layout::JIS ? "JIS" : "US");
     }
@@ -269,18 +308,31 @@ void loop() {
         }
     }
 
-    // BtnC hold (1.5s): Unpair all
-    if (M5.BtnC.pressedFor(1500)) {
-        keyboard.requestUnpair();
-        delay(300);
+    // BtnC hold (1.5s): Unpair all with visual hold indicator
+    static int lastBtnCState = 0;
+    int curBtnCState = 0;
+    if (M5.BtnC.isPressed()) {
+        if (lastBtnCState == 2) {
+            curBtnCState = 2; // Wait until finger is released
+        } else if (M5.BtnC.pressedFor(1500)) {
+            curBtnCState = 2;
+            keyboard.requestUnpair();
+        } else {
+            curBtnCState = 1; // Show "Hold.." while pressing
+        }
+    }
+    if (curBtnCState != lastBtnCState) {
+        lastBtnCState = curBtnCState;
+        drawBottomBar(curBtnCState);
     }
 
     // Update top status bar and log errors
     BleKbdHost::State st;
     if (keyboard.pollStateChange(st)) {
         drawTopBar(st);
-        if (st != BleKbdHost::State::Connected &&
-            keyboard.getLastError() != BleKbdHost::Error::None) {
+        if (st == BleKbdHost::State::Connected) {
+            Serial.println("Layout | Source      | Mod    | Special        | ASCII");
+        } else if (keyboard.getLastError() != BleKbdHost::Error::None) {
             Serial.printf("[Error] LastError=%s\n", errorName(keyboard.getLastError()));
         }
     } else if (keyboard.getState() == BleKbdHost::State::PairingScan) {

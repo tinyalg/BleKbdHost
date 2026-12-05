@@ -1,0 +1,96 @@
+name: Keyboard Compatibility / Issue Report
+description: Report a working BLE keyboard or share diagnostic logs for a keyboard that fails to pair or decode.
+title: "[Keyboard]: <Brand & Exact Model Name>"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ### Before you submit (Please read)
+        `BleKbdHost` is a personal open-source project, **not** a commercial product.
+        - **Best-effort only:** Submitting a report does **not** guarantee a fix, workaround, or timeline. I do not purchase hardware to reproduce device-specific issues, and some keyboards cannot be supported due to protocol limitations.
+        - **Logs are essential:** If something isn't working, reports with complete diagnostic logs (following the steps below) may be reviewed when time permits.
+        - **Working reports welcome:** If you confirmed a new keyboard model works well, feel free to share it here too!
+
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: Pre-flight checklist
+      description: Please confirm all items below before opening an issue.
+      options:
+        - label: I checked the [Compatibility & HOGP notes](https://blekbdhost.tinyalg.com/compatibility/) and confirmed my keyboard is **BLE (HOGP)**—not Bluetooth Classic (such as Apple Magic Keyboard or older BT 2.0/3.0 models) and not a touchpad/mouse combo with in-band Report IDs.
+          required: true
+        - label: I tested with the latest release of `BleKbdHost` using an unmodified example (`QuickStart` or `M5Core2_KeyInspector`), and switched multi-OS keyboards to **Windows mode** if applicable.
+          required: true
+        - label: I understand this is a personal project with **no support guarantee** (best-effort review only).
+          required: true
+
+  - type: dropdown
+    id: status
+    attributes:
+      label: Result
+      options:
+        - Fails during pairing or reconnection
+        - Pairs, but some keys or media keys are missing / wrong
+        - Works as expected! (Sharing compatibility info)
+    validations:
+      required: true
+
+  - type: input
+    id: keyboard_model
+    attributes:
+      label: Keyboard brand, exact model number, and layout
+      description: Include regional SKU and layout (US / JIS / etc.) if printed on the back label.
+      placeholder: "e.g., Logicool K250 (K250GRd, JIS layout)"
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Board, IDE, and versions
+      description: Board name, PlatformIO (`espressif32` version) or Arduino IDE (`esp32` core version), and `BleKbdHost` version.
+      placeholder: "e.g., ESP32 DevKitC / Arduino IDE (esp32 v3.3.12) / BleKbdHost v0.4.0"
+    validations:
+      required: true
+
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened?
+      description: Briefly describe how you put the keyboard into pairing mode, whether a 6-digit passcode was requested, and what worked or failed.
+      placeholder: |
+        - OS mode key pressed (if any): Fn + W
+        - Passcode requested?: Yes / No
+        - Observed behavior: ...
+    validations:
+      required: true
+
+  - type: markdown
+    attributes:
+      value: |
+        ---
+        ### How to capture diagnostic logs (Required if reporting a problem)
+        Please attach the **unedited** Serial Monitor output (`115200` baud) from boot through the failure or key press:
+
+        - **Option A — Any ESP32 board (`QuickStart`):**
+          Open `examples/QuickStart/QuickStart.ino` and add the debug callback right before `kbd.begin();` inside `setup()`:
+          ```cpp
+          kbd.setDebugLogCallback([](const char* msg) { Serial.println(msg); });
+          kbd.begin();
+          ```
+          Flash the sketch, send `u` then `p` over Serial Monitor, and attempt to pair / press the problematic keys.
+
+        - **Option B — M5Stack Core2 (`M5Core2_KeyInspector`):**
+          Flash `examples/M5Core2_KeyInspector/M5Core2_KeyInspector.ino` as-is (diagnostics are already enabled). If reporting missing keys, press those keys and then press **BtnB** to print the `Unmapped Codes` summary.
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Serial Monitor diagnostic log
+      description: Paste the raw Serial output here (it will be formatted as a code block automatically). Remove any personal device names from nearby BLE scans if needed.
+      render: text
+      placeholder: |
+        [BLE] Host Security : ...
+        [BLE] Target Found  : ...
+        [SMP] ...
+        [HID] Report Map    : ...

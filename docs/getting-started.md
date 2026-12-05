@@ -5,8 +5,8 @@ Before integrating `BleKbdHost` into your own project, test your Bluetooth keybo
 
 ## Requirements
 
-- **Hardware:** ESP32-based board (such as generic ESP32, M5StickC Plus, or M5Stack Core2)
-- **Framework:** Arduino for ESP32 (`esp32` v3.3.12 or later)
+- **Hardware:** ESP32-based board (such as generic ESP32, M5StickC Plus, M5Stack Basic/Gray, or M5Stack Core2)
+- **Framework:** Arduino core for ESP32 (tried with v2.0.17 on PlatformIO and v3.3.12 on Arduino IDE)
 - **Dependencies:** `h2zero/NimBLE-Arduino` **v2.5.2 or later** (and `M5Unified` v0.2.29 or later on M5Stack boards)
 
 ---
@@ -32,22 +32,20 @@ pio run -e quickstart -t upload -t monitor
 
 #### Using Arduino IDE
 
-1. Install **esp32** (v3.3.12 or later) by Espressif Systems in **Tools → Board → Boards Manager**.
+1. Install **esp32** by Espressif Systems in **Tools → Board → Boards Manager**.
 2. Install **BleKbdHost** in **Tools → Manage Libraries** (install dependencies such as **NimBLE-Arduino** v2.5.2 or later when prompted, and **M5Unified** if using an M5Stack board).
 3. Open **File → Examples → BleKbdHost → QuickStart**, upload it to your board, and open the Serial Monitor at **`115200` bps**.
 
 ### 2. Run the 3-point check
 
-1. **Pairing:** On first boot with no saved bond, `QuickStart` starts a **30-second pairing scan**. Put your keyboard into pairing mode and check that `[State] Connected to: <Keyboard Name>` appears in the Serial Monitor.
-2. **Typing:** Type letters, numbers, symbols, `Enter`, and `Backspace` on your keyboard and confirm they appear in the Serial Monitor.
-    * *JIS keyboard users:* Uncomment `keyboard.setLayout(BleKbdHost::Layout::JIS);` in `setup()` and switch multi-OS keyboards to **Windows mode** if symbols don't match keycaps.
-
-
-3. **Sleep & Reconnection:** Turn off the keyboard (or let it enter sleep mode), then press any key on the keyboard. Confirm that it reconnects automatically without re-pairing.
-    * To test another keyboard, send **`p`** from the Serial Monitor to start a new 30-second scan.
-    * To erase all saved bonds, send **`u`** from the Serial Monitor.
-
-
+1. **Pairing:** On first boot with no saved bond, `QuickStart` starts a **30-second pairing scan**. Put your keyboard into pairing mode:
+   - If `[Passcode] Type XXXXXX on your keyboard and press Enter` appears (common on Logicool / Logitech keyboards), type those 6 digits on the keyboard and press **`Enter`**.
+   - Check that `[State] Connected to: <Keyboard Name>` appears in the Serial Monitor.
+2. **Typing:** Type letters, numbers (including numeric keypad keys if present), symbols, `Enter`, and `Backspace` on your keyboard and confirm they appear in the Serial Monitor.
+   - *JIS keyboard users:* Uncomment `keyboard.setLayout(BleKbdHost::Layout::JIS);` in `setup()` and switch multi-OS keyboards to **Windows mode** if symbols don't match keycaps.
+3. **Sleep & Reconnection:** Turn off the keyboard (or let it enter sleep mode), then turn it back on or press a key. Confirm that it reconnects automatically without re-entering a passcode.
+   - To test another keyboard (or cancel an active scan / passcode wait), send **`p`** from the Serial Monitor.
+   - To erase all saved bonds, send **`u`** from the Serial Monitor.
 
 ### `QuickStart` sketch (`examples/QuickStart/QuickStart.ino`)
 
@@ -97,7 +95,7 @@ void printState(BleKbdHost::State state) {
             Serial.println("[State] WaitingReconnect (Send 'p' to pair new, 'u' to unpair)");
             break;
         case BleKbdHost::State::PairingScan:
-            Serial.printf("[State] PairingScan (%lus)...\n",
+            Serial.printf("[State] PairingScan (%lus)... (Send 'p' to cancel)\n",
                           (unsigned long)keyboard.getPairingRemainingSec());
             break;
         case BleKbdHost::State::Connecting:
@@ -122,6 +120,10 @@ void setup() {
     // Optional: Use Japanese (JIS) layout instead of default US layout
     // keyboard.setLayout(BleKbdHost::Layout::JIS);
 
+    // Enable 6-digit passcode prompt on Serial Monitor (required by Logitech, etc.)
+    // Remove or set to false on headless boards without Serial/display output.
+    keyboard.setPasscodePairing(true);
+
     keyboard.begin("ESP32-BleHost");
     printPairedDevices();
 
@@ -137,7 +139,9 @@ void loop() {
     while (Serial.available() > 0) {
         char cmd = (char)Serial.read();
         if (cmd == 'p' || cmd == 'P') {
-            if (keyboard.getState() == BleKbdHost::State::PairingScan) {
+            BleKbdHost::State cur = keyboard.getState();
+            if (cur == BleKbdHost::State::PairingScan || cur == BleKbdHost::State::Connecting) {
+                Serial.println("Canceling pairing...");
                 keyboard.cancelPairing();
             } else {
                 keyboard.startPairing(30000);
@@ -154,6 +158,13 @@ void loop() {
         if (state == BleKbdHost::State::Connected || state == BleKbdHost::State::Idle) {
             printPairedDevices();
         }
+    }
+
+    // Prompt 6-digit passcode when requested during pairing
+    uint32_t passcode = 0;
+    if (keyboard.pollPasscode(passcode)) {
+        Serial.printf("  [Passcode] Type %06lu on your keyboard and press Enter\n",
+                      (unsigned long)passcode);
     }
 
     BleKbdHost::KeyEvent ev;
@@ -178,9 +189,9 @@ Use the Serial Monitor output from `QuickStart` to determine if your keyboard is
 | **`[State] Connected`** appears and typed characters print properly | **Compatible.** Proceed to [Step 3](#step-3-add-blekbdhost-to-your-project) to integrate `BleKbdHost` into your project. |
 | **Connects**, but symbol keys are swapped or JIS keys don't work | **Needs configuration.** Call `keyboard.setLayout(BleKbdHost::Layout::JIS)` before `begin()`, and switch multi-OS keyboards to **Windows mode**. |
 | **`[LastError] PairingTimeout`** (never connects during the 30s scan) | **Likely incompatible.** Verify the keyboard is actively in pairing mode (blinking LED). If it still cannot be found, it is likely a **Bluetooth Classic (BR/EDR)** keyboard without BLE HOGP (`0x1812`). |
-| **`[LastError] AuthFailed`** | **Incompatible.** The keyboard requires 6-digit Passkey Entry rather than `Just Works` pairing, or still holds an old bond from another host. |
+| **`[LastError] AuthFailed`** | **Authentication failed.** Check that you typed all 6 digits and pressed `Enter` before timeout, put the keyboard into fresh pairing mode to clear any stale bond, and ensure `keyboard.setPasscodePairing(true)` is called before `begin()` in custom sketches. |
 | **`[LastError] SubscribeFailed`** or **`NoHidService`** | **Incompatible.** The peripheral doesn't expose standard BLE HID Input Report characteristics (`0x2A4D` / `0x2A22`). |
-| **`[State] Connected`** appears, but pressing keys prints nothing | **Likely incompatible.** The keyboard may prepend a Report ID byte (such as touchpad combo keyboards). Inspect raw packets with `setRawReportCallback()` or `M5Core2_KeyInspector` (see [Compatibility and HOGP notes](compatibility.md#inspect-unsupported-keyboards)). |
+| **`[State] Connected`** appears, but pressing keys prints nothing | **Likely incompatible.** The keyboard may prepend an in-band Report ID byte (such as touchpad combo keyboards). Inspect logs and raw packets with `setDebugLogCallback()`, `setRawReportCallback()`, or `M5Core2_KeyInspector` (see [Compatibility and HOGP notes](compatibility.md#inspect-unsupported-keyboards)). |
 | Stays in **`[State] WaitingReconnect`** and ignores key presses | **Keyboard paired to another host.** If you connected the keyboard to a PC/phone since pairing, switch back to the ESP32 channel (multi-host keyboards) or put the keyboard into pairing mode and press **`p`** (`startPairing()`) to re-pair. |
 
 ---
@@ -215,7 +226,7 @@ In `QuickStart`, those hooks are wired to the Serial Monitor (`'p'`, `'u'`, and 
 
 | `QuickStart` serial trigger | Library hook | Typical hardware UI equivalent |
 | --- | --- | --- |
-| Send `'p'` | `startPairing(30000)` / `cancelPairing()` | Press a physical pairing button or tap a screen button to start or cancel scanning. |
+| Send `'p'` | `startPairing(30000)` / `cancelPairing()` | Press a physical pairing button or tap a screen button to start scanning or abort an active scan / passcode wait. |
 | Send `'u'` | `requestUnpair()` | Hold a reset button (such as `BtnC` in `M5Core2_Basic`) to erase saved bonds. |
 
 #### Status feedback (`BleKbdHost` → LEDs / Display)
@@ -223,13 +234,14 @@ In `QuickStart`, those hooks are wired to the Serial Monitor (`'p'`, `'u'`, and 
 | `QuickStart` serial output | Library hook | Typical hardware UI equivalent |
 | --- | --- | --- |
 | `printState()` | `pollStateChange(state)` / `getState()` | Update a status LED color or redraw a screen badge only when the state changes. |
+| `[Passcode]` prompt | `pollPasscode(code)` / `getActivePasscode(code)` | Display the 6-digit PIN on a screen or over Serial until authentication completes. |
 | Countdown in `PairingScan` | `getPairingRemainingSec()` | Show a remaining-seconds timer while scanning. |
 | `printPairedDevices()` | `getDeviceName()`, `getPairedCount()`, `getPairedDevice()` | Show the active keyboard name or list saved keyboards on a screen. |
 | `[LastError]` line | `getLastError()` | Blink an error LED or show a diagnostic message on timeout or auth failure. |
 
 #### Keystroke input (`BleKbdHost` → Your app)
 
-* Call `pollEvent(ev)` in `loop()` to read decoded ASCII characters (`ev.ascii`), modifier keys, special keys (`ev.special`), and media keys without blocking your UI. For games or real-time controllers, call `setKeyReleaseEvents(true)` in `setup()` to also receive key-up (`ev.pressed == false`) notifications.
+- Call `pollEvent(ev)` in `loop()` to read decoded ASCII characters (`ev.ascii`), modifier keys, special/numpad keys (`ev.special`), and media keys without blocking your UI. Host-side `NumLock` is enabled by default (`setNumLock(true)`), and you can call `setKeyReleaseEvents(true)` in `setup()` to also receive key-up (`ev.pressed == false`) notifications.
 
 ### 3. Minimal integration sketch
 
@@ -242,6 +254,7 @@ BleKbdHost keyboard;
 void setup() {
     Serial.begin(115200);
     // keyboard.setLayout(BleKbdHost::Layout::JIS); // Optional: JIS layout
+    keyboard.setPasscodePairing(true);              // Optional: Enable 6-digit PIN pairing
     keyboard.begin("ESP32-BleHost");
 
     if (!keyboard.hasSavedBond()) {
@@ -254,12 +267,17 @@ void loop() {
     // if (pairButtonPressed) keyboard.startPairing(30000);
     // if (unpairButtonHeld)  keyboard.requestUnpair();
 
-    // 2. UI Output Hook: Update your LEDs or display when connection state changes
+    // 2. UI Output Hook: Update your LEDs or display on state changes and passcode prompts
     BleKbdHost::State state;
     if (keyboard.pollStateChange(state)) {
         if (state == BleKbdHost::State::Connected) {
             Serial.printf("Connected to: %s\n", keyboard.getDeviceName());
         }
+    }
+
+    uint32_t passcode = 0;
+    if (keyboard.pollPasscode(passcode)) {
+        Serial.printf("Type passcode %06lu and press Enter\n", (unsigned long)passcode);
     }
 
     // 3. Key Input: Read non-blocking key events
@@ -274,8 +292,8 @@ void loop() {
 ```
 
 > **See complete display UI examples:**
-> - **Non-touch screens (M5StickC / Basic):** Check [`examples/ScreenWithoutTouch`](examples.md#2-screenwithouttouch) to see USB Serial provisioning combined with a standalone status badge and display output.
-> - **Touchscreens (M5Stack Core2):** Check [`examples/M5Core2_Basic`](examples.md#3-m5core2_basic) to see these hooks wired to touch controls, a countdown timer, a saved device list, and a physical hold-to-unpair button.
+> - **Non-touch screens (M5StickC / Basic):** Check [`examples/ScreenWithoutTouch`](examples.md#2-screenwithouttouch) to see USB Serial provisioning (including 6-digit passcode entry) combined with a standalone status badge and display output.
+> - **Touchscreens (M5Stack Core2):** Check [`examples/M5Core2_Basic`](examples.md#3-m5core2_basic) to see these hooks wired to touch controls, an on-screen passcode banner, a countdown timer, a saved device list, and a physical hold-to-unpair button.
 
 ---
 
@@ -285,10 +303,9 @@ void loop() {
 
 1. **`Idle`:** The host enters this state after `begin()` when no saved bonds exist in flash, or after you call `requestUnpair()`. Scanning stops in this state.
 2. **`PairingScan`:** Starts when you call `startPairing(timeoutMs)`. The host actively scans for peripherals advertising the BLE HID Service (`0x1812`). If the timeout expires or you call `cancelPairing()`, the host returns to `WaitingReconnect` (if saved bonds exist) or `Idle` (if none exist).
-3. **`Connecting`:** Starts when the scan finds a target keyboard. The host verifies the HID service, establishes `Just Works` encryption and bonding, reads the Report Map, switches to Report Mode, subscribes to input reports, and then caches the resolved device name in NVS. If subscription fails during a new pairing, the temporary bond is automatically rolled back.
+3. **`Connecting`:** Starts when the scan finds a target keyboard. The host keeps slave latency at `0` for fast setup, verifies the HID service, performs `Just Works` or 6-digit `Passkey Entry` encryption and bonding, parses the Report Map, switches to Report Mode, subscribes to input reports, restores the keyboard's power-saving connection parameters, and caches the resolved device name in NVS. If subscription fails during a new pairing, the temporary bond is automatically rolled back.
 4. **`Connected`:** Ready to receive keystrokes and Consumer Control events through `pollEvent()` or `readChar()`.
-
-5. **`WaitingReconnect`:** The host enters this state at boot if saved bonds exist, or whenever a bonded keyboard disconnects (such as during power-saving sleep). It watches for bonded addresses—including RPA-resolved addresses—and reconnects without re-pairing when you press a key to wake the keyboard.
+5. **`WaitingReconnect`:** The host enters this state at boot if saved bonds exist, or whenever a bonded keyboard disconnects (such as during power-saving sleep). It watches for bonded addresses—including RPA-resolved addresses—and reconnects using the stored bond without prompting for a passcode again.
 
 ```mermaid
 stateDiagram-v2
@@ -311,8 +328,9 @@ stateDiagram-v2
 
 > **Additional transitions (omitted from diagram for clarity):**
 >
+> * Calling `cancelPairing()` while `Connecting` aborts the active connection or passcode wait and returns to `WaitingReconnect` (if saved bonds exist) or `Idle` (if none exist).
 > * Calling `requestUnpair()` from any state clears all saved bonds and returns immediately to `Idle`.
-> * Calling `startPairing()` while `Connected` disconnects the current keyboard and enters `PairingScan`.
+> * Calling `startPairing()` while `Connecting` or `Connected` disconnects the current keyboard and enters `PairingScan`.
 > * If a connection attempt in `Connecting` fails on reconnect or after the pairing timer has already expired, the host returns directly to `WaitingReconnect` (if saved bonds exist) or `Idle` (if none exist).
 > 
 > 
@@ -321,14 +339,18 @@ stateDiagram-v2
 
 ## Share NimBLE with other libraries
 
-By default, `keyboard.begin("ESP32-BleHost", true)` initializes the NimBLE stack and configures `Just Works` bonding security parameters.
+By default, `keyboard.begin("ESP32-BleHost", true)` initializes the NimBLE stack and configures security parameters matching `setPasscodePairing()`.
 
-If your application calls `NimBLEDevice::init()` beforehand, pass `initBleStack = false` and configure bonding and ID key distribution in your own initialization code:
+If your application calls `NimBLEDevice::init()` beforehand, pass `initBleStack = false` and configure bonding, IO capabilities, and ID key distribution in your own initialization code:
 
 ```cpp
+bool usePasscode = true; // Set false for headless Just Works-only setups
+keyboard.setPasscodePairing(usePasscode);
+
 NimBLEDevice::init("MyCustomApp");
-NimBLEDevice::setSecurityAuth(true, false, true);
-NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT);
+NimBLEDevice::setSecurityAuth(true, usePasscode, true);
+NimBLEDevice::setSecurityIOCap(
+    usePasscode ? BLE_HS_IO_DISPLAY_ONLY : BLE_HS_IO_NO_INPUT_OUTPUT);
 NimBLEDevice::setSecurityInitKey(BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID);
 NimBLEDevice::setSecurityRespKey(BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID);
 
@@ -339,12 +361,12 @@ keyboard.begin("MyCustomApp", false);
 
 ## Included examples
 
-The `examples/` directory provides five sketches:
+The `examples/` directory provides five sketches (all with 6-digit passcode pairing enabled out of the box):
 
 - **`examples/QuickStart`:** Minimal serial monitor sketch for any ESP32 board with no display dependencies.
 - **`examples/ScreenWithoutTouch`:** Standalone display sketch for non-touch M5Stack boards (such as M5StickC Plus and M5Stack Basic)—pair in advance over USB Serial, then unplug the cable and type onto the screen with a color connection badge.
-- **`examples/M5Core2_Basic`:** Touchscreen UI demonstration for M5Stack Core2 with connection state badges, pairing and unpairing controls, a saved device list from NVS, and a live text input area.
-- **`examples/M5Core2_KeyInspector`:** Diagnostic utility for M5Stack Core2 that logs raw HID report packets alongside decoded `KeyEvent` fields, with runtime `US` and `JIS` layout switching.
+- **`examples/M5Core2_Basic`:** Touchscreen UI demonstration for M5Stack Core2 with connection state and passcode badges, pairing and unpairing controls, a saved device list from NVS, and a live text input area.
+- **`examples/M5Core2_KeyInspector`:** Diagnostic utility for M5Stack Core2 that logs BLE/HOGP setup details and raw HID packets alongside decoded `KeyEvent` fields, with runtime `US`/`JIS` switching and a `NumLock` indicator.
 - **`examples/KeyReleaseEvents`:** Serial monitor sketch demonstrating opt-in key-up (`ev.pressed == false`) events and held-key tracking.
 
 See [Examples](examples.md) for setup details, screen layouts, and controls.

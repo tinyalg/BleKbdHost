@@ -16,77 +16,90 @@ Additionally verified on:
 
 ### Tested BLE keyboards
 
-- **THREEPPY MK108:** Standard 8-byte HID input report and 2-byte Consumer Control report, JIS layout.
+- **THREEPPY MK108:** `Just Works` pairing, standard 8-byte HID input report, and 2-byte array Consumer Control report, JIS layout.
 
     ![THREEPPY Bluetooth keyboard MK108](jis.jpeg)
 
-- **BUFFALO BSKBB335SV:** Extended 11-byte HID input report and 2-byte Consumer Control report, US layout.
+- **BUFFALO BSKBB335SV:** `Just Works` pairing, extended 11-byte HID input report, and 2-byte array Consumer Control report, US layout.
 
     ![BUFFALO Bluetooth keyboard BSKBB335SV](us.jpeg)
 
----
+- **Logicool / Logitech K250 (`K250GRd`):** 6-digit `Passkey Entry` (MITM) pairing (`setPasscodePairing(true)`), compact 7-byte HID input report without a reserved byte, and 10-bit bitmap Consumer Control report (Report ID 5), full-size JIS layout with numeric keypad.
 
+---
 
 ## HID over GATT Profile (HOGP) implementation
 
-  - Reads the HID Report Map (`0x2A4B`) and switches to Report Mode (`0x01`) so commercial multi-OS keyboards transmit keystrokes and media keys reliably.
-  - Supports **standard 8-byte HID reports** (up to 6 simultaneous keys), **11-byte extended reports** (up to 10 simultaneous keys without a reserved byte), and **2-byte Consumer Control reports** (16-bit media and system Usage IDs).
-  - Normalizes Resolvable Private Address (RPA) types for reliable automatic reconnection after a reboot or keyboard sleep.
+- Supports both **`Just Works`** (default) and **6-digit `Passkey Entry` (MITM)** pairing (`setPasscodePairing(true)`), with automatic fallback to `Just Works` when pairing with `NoInputNoOutput` keyboards.
+- Reads and parses the HID Report Map (`0x2A4B`), switches to Report Mode (`0x01`), and binds Report Reference descriptors (`0x2908`) so commercial keyboards transmit standard keys, numpad keys, and media keys reliably.
+- Supports **7-byte**, **8-byte**, and **11-byte** keyboard input reports alongside both **16-bit array** and **1-bit bitmap** Consumer Control reports, while ignoring vendor-specific control packets (such as 19-byte Logitech HID++ notifications).
+- Defers non-zero peripheral slave latency during `State::Connecting` and prioritizes NVS cached device names for fast reconnection, restoring the keyboard's power-saving connection parameters once setup finishes.
+- Normalizes Resolvable Private Address (RPA) types for reliable automatic reconnection after a reboot or keyboard sleep.
 
 `BleKbdHost` implements a BLE **HOGP Report Host** conforming to Bluetooth SIG specifications:
 
-| GATT service or characteristic | UUID | Role in `BleKbdHost` |
+| GATT service, characteristic, or descriptor | UUID | Role in `BleKbdHost` |
 | --- | --- | --- |
-| **GAP Service / Device Name** | `0x1800` / `0x2A00` | Fallback name resolution when the scan response omits the device name (cached in NVS). |
+| **GAP Service / Device Name** | `0x1800` / `0x2A00` | Fallback name resolution when neither the advertisement nor the NVS cache provides the device name. |
 | **HID Service** | `0x1812` | Required service filter during `PairingScan` and pre-encryption verification. |
-| **Report Map** | `0x2A4B` | The host reads this descriptor during connection setup because many commercial keyboards won't send notifications until it's read. |
-| **Protocol Mode** | `0x2A4E` | The host writes `0x01` (**Report Mode**) to activate multimedia Consumer Control reports and extended rollover reports. |
-| **Report** | `0x2A4D` | Subscribes to **all** Notify-capable `0x2A4D` characteristics, covering both standard keyboard and Consumer Control endpoints. |
+| **Report Map** | `0x2A4B` | Read during connection setup to satisfy commercial keyboard requirements and extract 1-bit Consumer Control (`0x000C`) bitmap layouts. |
+| **Protocol Mode** | `0x2A4E` | Written with `0x01` (**Report Mode**) to activate multimedia Consumer Control reports and extended rollover reports. |
+| **Report** | `0x2A4D` | Subscribes to **all** Notify-capable `0x2A4D` characteristics, covering standard keyboard, multimedia, and vendor endpoints. |
+| **Report Reference** | `0x2908` | Read on `0x2A4D` characteristics to bind Report IDs (such as bitmap Consumer Control reports) and inspect report types in debug logs. |
 | **Boot Keyboard Input** | `0x2A22` | Automatic fallback when a peripheral exposes no Notify-capable `0x2A4D` characteristics. |
-| **Boot Keyboard Output** | `0x2A32` | `sendLedReport()` writes to this characteristic to control NumLock, CapsLock, and ScrollLock LEDs. |
+| **Boot Keyboard Output** | `0x2A32` | `sendLedReport()` writes to this characteristic to control NumLock, CapsLock, and ScrollLock LEDs where supported. |
 
 ---
 
 ## Supported HID report formats
 
-`BleKbdHost` detects incoming packet formats automatically by payload length:
-1. **8-byte standard keyboard report (`len == 8`, or fallback for `len > 8` other than `len == 11`)**
-   `[Modifier, Reserved, Key1, Key2, Key3, Key4, Key5, Key6]` (6-key rollover)
-2. **11-byte extended keyboard report (`len == 11`)**
-   `[Modifier, Key1, Key2, Key3, Key4, Key5, Key6, Key7, Key8, Key9, Key10]` (10-key rollover without a reserved byte, which keyboards such as BUFFALO use)
-3. **2-byte Consumer Control report (`len == 2`)**
+`BleKbdHost` classifies incoming notifications using payload length and Report Map metadata:
+
+1. **7-byte compact keyboard report (`len == 7`)**
+   `[Modifier, Key1, Key2, Key3, Key4, Key5, Key6]` (6-key rollover without a reserved byte, used by keyboards such as the Logicool / Logitech K250)
+2. **8-byte standard keyboard report (`len == 8`)**
+   `[Modifier, Reserved, Key1, Key2, Key3, Key4, Key5, Key6]` (standard 6-key rollover)
+3. **11-byte extended keyboard report (`len == 11`)**
+   `[Modifier, Key1, Key2, Key3, Key4, Key5, Key6, Key7, Key8, Key9, Key10]` (10-key rollover without a reserved byte, used by keyboards such as BUFFALO)
+4. **2-byte array Consumer Control report (`len == 2`)**
    `[UsageLSB, UsageMSB]` (little-endian 16-bit Usage ID from HID Usage Page `0x0C`)
+5. **1- to 4-byte bitmap Consumer Control report (up to 32 mapped bits)**
+   Bitfield where each bit maps to a Consumer Usage ID extracted automatically from the keyboard's Report Map (`0x2A4B`) and bound via Report Reference (`0x2908`) (for example, 2-byte / 10-bit Report ID 5 on the Logicool / Logitech K250)
+
+> Notifications with other lengths—such as 19-byte Logitech HID++ vendor reports—are ignored by the key decoder (though still visible via `setRawReportCallback()`).
 
 ---
 
-## Multi-OS keyboard mode tips
+## Multi-OS and Fn-lock tips
 
-Many compact Bluetooth keyboards provide host OS mode shortcuts (such as `Fn + Q`, `Fn + W`, and `Fn + E` for Android, Windows, and iOS):
-
-- **Use Windows mode for JIS keyboards:** On multi-OS JIS keyboards (such as THREEPPY models), switch the keyboard to **Windows mode** to get standard JIS HID keycodes (`0x35` Hankaku/Zenkaku, `0x8A` Henkan, `0x8B` Muhenkan) and predictable Shift symbol mappings. iOS and Mac modes often remap modifiers and treat the keyboard as ANSI or Apple JIS.
+- **Enable passcode pairing for keyboards that require PIN entry:** Keyboards from brands such as Logicool / Logitech mandate 6-digit Passkey Entry during initial pairing. Call `keyboard.setPasscodePairing(true)` before `keyboard.begin()` and display the code returned by `pollPasscode()` so the user can type the 6 digits and press `Enter`. Once bonded, reconnections use the stored LTK without prompting again.
+- **Use Windows mode for multi-OS JIS keyboards:** On keyboards with OS mode shortcuts (such as `Fn + Q` / `Fn + W` / `Fn + E` on THREEPPY models), switch to **Windows mode** for standard JIS HID keycodes (`0x35` Hankaku/Zenkaku, `0x8A` Henkan, `0x8B` Muhenkan) and predictable Shift symbols.
+- **Toggle `Fn + Esc` for F1–F12 vs. media keys:** Compact and Logicool / Logitech keyboards often default the top row to media/system shortcuts (`Brightness`, `Calculator`, `Volume`, or OS chord shortcuts like `Win + Tab` and `Win + Shift + S`). Press **`Fn + Esc`** on the keyboard to toggle Fn-lock if you prefer direct `F1`–`F12` keycodes without holding `Fn`.
 
 ---
 
 ## Known limitations
 
-- **No Passkey Entry pairing:**
-  Keyboards that require 6-digit numeric passkey entry during BLE pairing (such as the Logicool / Logitech Pebble Keys 2 K380s) fail authentication with `Error::AuthFailed`. Only keyboards that support **Just Works** pairing (`BLE_HS_IO_NO_INPUT_OUTPUT`) work with this library.
-- **Composite reports with leading Report IDs (such as 9-byte packets):**
-  The parser doesn't support combo devices (such as keyboards with built-in touchpads or dual 2.4 GHz and BLE keyboards) that prepend a 1-byte Report ID inside the GATT notification payload (`[ReportID, Modifier, Reserved, Key1..Key6]`).
-- **Bitmask consumer reports:**
-  The library expects Consumer Control reports as 2-byte 16-bit Usage IDs. Keyboards that encode media keys as a fixed 1-byte or multi-byte bitfield don't trigger `SpecialKey` media events.
+- **Composite reports with in-band leading Report IDs (such as 9-byte packets):**
+  BLE HOGP normally separates reports by GATT characteristic handle (`0x2908`) and omits the Report ID byte from notification payloads. Combo devices that prepend a 1-byte Report ID inside the GATT payload itself (`[ReportID, Modifier, Reserved, Key1..Key6]`) aren't decoded.
+- **Consumer Control bitmaps wider than 32 bits:**
+  The automatic Report Map bitmap parser maps up to 32 Consumer Control flag bits (4 bytes) per report.
 - **Bluetooth Classic (BR/EDR) keyboards:**
   Older Bluetooth 2.0/3.0 keyboards use the Classic HID profile rather than BLE HOGP (`0x1812`) and won't appear during `PairingScan`.
 - **Single active connection:**
   Multiple keyboards can be bonded in flash, and `WaitingReconnect` connects to whichever saved keyboard wakes first, but only one keyboard can remain actively connected at a time.
-  
+
 ---
 
 ## Inspect unsupported keyboards
 
-If a keyboard connects (`State::Connected`) during [QuickStart](getting-started.md) but keys don't register, attach a raw report callback (or flash `examples/M5Core2_KeyInspector`) to inspect the exact bytes transmitted:
+If a keyboard connects (`State::Connected`) during [QuickStart](getting-started.md) but certain keys don't register, flash `examples/M5Core2_KeyInspector` or attach the diagnostic and raw report callbacks before `begin()` to inspect the Report Map, characteristic handles, and raw bytes transmitted:
 
 ```cpp
+keyboard.setDebugLogCallback([](const char* msg) {
+    Serial.println(msg);
+});
+
 keyboard.setRawReportCallback([](uint16_t handle, const uint8_t* data, size_t len) {
     Serial.printf("[RAW] handle=0x%04X len=%2u data:", handle, (unsigned)len);
     for (size_t i = 0; i < len; i++) {

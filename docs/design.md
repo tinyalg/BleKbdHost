@@ -13,21 +13,21 @@ flowchart TB
     end
 
     subgraph Host["BleKbdHost (FreeRTOS Worker Task)"]
-        SM["5-State Controller<br>and Scan Policy"]
-        HOGP["HOGP Setup and<br>HID Key Decoder"]
+        SM["5-State Controller,<br>Scan & ConnParams Policy"]
+        HOGP["HOGP Setup, Report Map Parser<br>& HID Key Decoder"]
         NVS["NVS Device<br>Name Cache"]
     end
 
     subgraph Stack["NimBLE-Arduino (BLE Stack)"]
         GAP["GAP<br>Scan & Connect"]
-        SMP["SMP<br>Encrypt & Bond"]
+        SMP["SMP<br>Just Works / Passcode Bond"]
         GATT["GATT Client<br>Services & Notify"]
     end
 
     KB["BLE Keyboard (HOGP Peripheral)"]
 
     App -- "Non-blocking commands (atomic flags)" --> Host
-    Host -- "State & KeyEvent queue" --> App
+    Host -- "State, Passcode & KeyEvent queue" --> App
     Host -- "GAP / SMP / GATT calls" --> Stack
     Stack <--> KB
 ```
@@ -36,15 +36,19 @@ flowchart TB
 
 | Layer | Protocol / mechanism | What it handles |
 | --- | --- | --- |
-| **Your application** | Arduino `loop()` | Reads `pollStateChange()` and `pollEvent()`, drives LEDs/displays, and triggers `startPairing()` or `requestUnpair()` from your UI. |
-| **`BleKbdHost`** | FreeRTOS task + Queue + NVS | Manages the 5-state lifecycle, scan duty cycles, RPA address matching, HOGP initialization order, HID-to-ASCII/JIS decoding, and NVS device name caching. |
-| **`NimBLE-Arduino`** | GAP, SMP, GATT | Performs radio scanning, link establishment, `Just Works` encryption and flash bond storage, GATT service discovery, and notification callbacks. |
+| **Your application** | Arduino `loop()` | Polls `pollStateChange()`, `pollPasscode()`, and `pollEvent()`, drives LEDs/displays, and triggers `startPairing()`, `cancelPairing()`, or `requestUnpair()` from your UI. |
+| **`BleKbdHost`** | FreeRTOS task + Queue + NVS | Manages the 5-state lifecycle, scan duty cycles, slave-latency deferral during setup, RPA address matching, HOGP initialization order, Report Map Consumer bitmap parsing, US/JIS/numpad decoding, and NVS device name caching. |
+| **`NimBLE-Arduino`** | GAP, SMP, GATT | Performs radio scanning, link establishment, `Just Works` or 6-digit `Passkey Entry` (MITM) encryption and flash bond storage, GATT service discovery, and notification callbacks. |
+
+### Source layout (`src/` vs `src/internal/`)
+
+`src/BleKbdHost.h` is the single public header exposed to sketches, using the Pimpl idiom (`struct Impl`) so NimBLE and FreeRTOS headers never leak into application code. Internally, `src/BleKbdHost.cpp` manages the NimBLE task, SMP callbacks, GATT setup, and NVS cache, while NimBLE-independent HID Report Map parsing, keymap tables, and diagnostic label helpers live under `src/internal/`.
 
 ---
 
 ## End-to-end connection sequence
 
-The sequence below shows how `BleKbdHost` coordinates NimBLE layers across **initial pairing**, **keystroke delivery**, and **low-power reconnection** without blocking `loop()`.
+The sequence below shows how `BleKbdHost` coordinates NimBLE layers across **initial pairing**, **keystroke delivery**, and **fast low-power reconnection** without blocking `loop()`.
 
 ```mermaid
 sequenceDiagram
@@ -60,28 +64,35 @@ sequenceDiagram
     KB-->>NimBLE: Advertisement + Scan Response (UUID 0x1812)
     NimBLE-->>Host: HID device found → stop scan
 
-    Host->>NimBLE: GAP Connect
-    NimBLE<<->>KB: BLE link established
+    Host->>NimBLE: GAP Connect (defer non-zero slave latency)
+    NimBLE<<->>KB: BLE link established (Latency=0)
     Host->>NimBLE: GATT Verify HID Service (0x1812)
-    Host->>NimBLE: SMP Encrypt & Bond (Just Works)
+    Host->>NimBLE: SMP Encrypt & Bond (Just Works or Passcode)
+    opt Keyboard requires Passkey Entry (MITM)
+        NimBLE-->>Host: onPassKeyDisplay() → 6-digit code
+        Host-->>App: pollPasscode(code)
+        App->>KB: User types 6 digits + Enter
+    end
     NimBLE<<->>KB: Keys exchanged & stored in flash
 
     Host->>NimBLE: GATT Read Report Map (0x2A4B) & set Report Mode (0x2A4E)
-    Host->>NimBLE: GATT Subscribe all Notify Reports (0x2A4D)
+    Host->>NimBLE: GATT Subscribe Notify Reports (0x2A4D, bind 0x2908 IDs)
+    Host->>NimBLE: Restore peripheral preferred ConnParams (power-saving latency)
     Host->>Host: Save device name in NVS → State::Connected
 
     Note over App,KB: 2. Active typing (scan stopped)
-    KB-->>NimBLE: GATT Notification (HID report)
-    NimBLE-->>Host: Decode US/JIS key → push to FreeRTOS queue
+    KB-->>NimBLE: GATT Notification (7/8/11-byte key or Consumer report)
+    NimBLE-->>Host: Decode US/JIS/numpad/media → push to FreeRTOS queue
     App->>Host: pollEvent(ev)
     Host-->>App: KeyEvent (non-blocking)
 
-    Note over App,KB: 3. Sleep & low-power reconnection
+    Note over App,KB: 3. Sleep & fast low-power reconnection
     KB--xNimBLE: Keyboard sleeps / disconnects
     NimBLE-->>Host: onDisconnect → State::WaitingReconnect
     Host->>NimBLE: GAP Passive Scan (20% duty, no SCAN_REQ)
     KB-->>NimBLE: Wake advertisement (directed or RPA)
     NimBLE-->>Host: Bonded address matched → stop scan & reconnect
+    Host->>Host: Resolve cached name from NVS (skip GAP 0x2A00 read)
 ```
 
 ---
@@ -93,27 +104,28 @@ sequenceDiagram
 Standard BLE client tutorials—such as reading a temperature sensor—rarely work with commercial keyboards because HOGP enforces stricter protocol rules across GAP, SMP, and GATT:
 
 - **Verify HID before encrypting:** During `Connecting`, `BleKbdHost` checks for the HID service (`0x1812`) before calling `secureConnection()`. This avoids bonding with unrelated peripherals, and if report subscription fails during a new pairing, the temporary bond is rolled back automatically.
-- **Encryption and bonding are mandatory:** Commercial keyboards withhold input notifications until SMP encryption completes. `BleKbdHost` configures `Just Works` bonding and ID key distribution so NimBLE can store long-term keys across reboots.
-- **Report Map read and multi-characteristic subscription:** Many keyboards expect the host to read the Report Map (`0x2A4B`) and switch to Report Mode (`0x2A4E = 0x01`) just like desktop operating systems. Because standard keys and media keys often live on separate `0x2A4D` characteristics, `BleKbdHost` subscribes to every Notify-capable `0x2A4D` endpoint (falling back to Boot Keyboard Input `0x2A22` only if none exist).
+- **Encryption, bonding, and optional Passkey Entry:** Commercial keyboards withhold input notifications until SMP encryption completes. By default, `BleKbdHost` uses `Just Works` (`NoInputNoOutput`) so headless boards can pair without a screen. Calling `setPasscodePairing(true)` before `begin()` switches the host IO capability to `DisplayOnly` with MITM protection, generating a 6-digit passcode for keyboards that mandate Passkey Entry (such as Logicool / Logitech models) while automatically falling back to `Just Works` for `NoInputNoOutput` keyboards.
+- **Report Map parsing and multi-characteristic subscription:** Many keyboards expect the host to read the Report Map (`0x2A4B`) and switch to Report Mode (`0x2A4E = 0x01`) just like desktop operating systems. `BleKbdHost` also parses `0x2A4B` alongside Report Reference descriptors (`0x2908`) to map 1-bit bitmap Consumer Control reports automatically, and subscribes to every Notify-capable `0x2A4D` endpoint (falling back to Boot Keyboard Input `0x2A22` only if none exist).
+- **Deferring slave latency during HOGP setup:** On reconnection, battery-powered keyboards frequently request high peripheral slave latency (for example, skipping 20–23 connection events, or ~360 ms per GATT round-trip) right after link re-encryption. If accepted immediately, multi-characteristic discovery and subscription can stall for puluhan seconds. `BleKbdHost` temporarily rejects non-zero latency updates while in `State::Connecting`—and resolves bonded device names from NVS before querying `GAP 0x2A00`—then restores the keyboard's preferred power-saving parameters right before entering `State::Connected`.
 - **RPA address normalization on reconnect:** After bonding, keyboards using Resolvable Private Addresses can advertise with resolved address types (`PUBLIC_ID` / `RANDOM_ID`). Normalizing address types and matching against NimBLE's stored bond list prevents "pairs once, never reconnects" failures.
-- **Background FreeRTOS worker:** Connection setup, service discovery, and encryption can take seconds. Running them in a dedicated task (`BleKbTask`) keeps `loop()`, display refreshes, and touch input responsive.
+- **Background FreeRTOS worker:** Connection setup, service discovery, passcode entry, and encryption can take seconds. Running them in a dedicated task (`BleKbTask`) keeps `loop()`, display refreshes, and touch input responsive.
 
 ### Five-state lifecycle and scan strategy
 
-`BleKbdHost` uses five explicit states so both UI feedback and radio power draw stay predictable. In particular, standby reconnection and new-device pairing have opposite radio requirements:
+`BleKbdHost` uses five explicit states so both UI feedback and radio power draw stay predictable. Passcode entry is handled as an event within `Connecting` rather than a separate state, keeping state transitions identical whether `Just Works` or `Passkey Entry` is negotiated:
 
 | State | Scan mode | Interval / window (duty) | Purpose |
 | --- | --- | --- | --- |
 | `Idle` | Stopped | — | No saved bonds; zero scan power. |
 | `WaitingReconnect` | Passive (`SCAN_REQ` off) | `150 ms` / `30 ms` (20%) | Minimizes power and heat in compact devices (such as M5StickC Plus) while catching bonded keyboards immediately on initial packets. |
 | `PairingScan` | Active (`SCAN_REQ` on) | `100 ms` / `80 ms` (80%) | Time-limited window that requests Scan Responses to reliably inspect the HID Service UUID (`0x1812`). |
-| `Connecting` | Stopped | — | Radio stops scanning before `connect()` and HOGP setup. |
-| `Connected` | Stopped | — | Pure 1-to-1 HID link with no background scan overhead. |
+| `Connecting` | Stopped | — | Stops scanning, establishes the link with `Latency=0`, performs SMP encryption (including optional 6-digit passcode entry), and completes HOGP setup. Can be aborted at any point via `cancelPairing()`. |
+| `Connected` | Stopped | — | Pure 1-to-1 HID link with peripheral power-saving parameters restored and zero background scan overhead. |
 
 ### Decoupling UI from BLE state
 
 Embedded boards lack a built-in OS Bluetooth settings screen, and their available controls vary widely—from headless boards to touchscreens. Keeping UI logic outside `BleKbdHost` lets one core work across all of them:
 
-- **Transition-driven status hooks (`pollStateChange()`):** Displays and LEDs only redraw when the state changes rather than on every `loop()` cycle.
-- **Provision once, run standalone:** Because bonds and device names persist in flash/NVS, non-touch boards (such as `ScreenWithoutTouch`) can pair over USB Serial during initial setup, then run unplugged without sacrificing physical buttons to a pairing menu.
-- **Safe coexistence of text input and key-up events:** Opt-in key-release events (`setKeyReleaseEvents(true)`) always clear `ev.ascii = 0` on key-up and emit synthetic releases on disconnect, so text code checking `ev.ascii != 0` never prints duplicate characters.
+- **Transition-driven status and passcode hooks (`pollStateChange()` / `pollPasscode()`):** Displays, LEDs, and serial prompts update only when the state changes or when a keyboard requests a 6-digit passcode, rather than polling strings on every `loop()` cycle.
+- **Provision once, run standalone:** Because bonds (including MITM-authenticated LTKs) and device names persist in flash/NVS, non-touch boards (such as `ScreenWithoutTouch`) can pair over USB Serial during initial setup, then reconnect automatically without re-entering passcodes or sacrificing physical buttons to a pairing menu.
+- **Host-side keypad and key-release handling:** Standard HID keyboards transmit fixed usage codes for keypad keys regardless of lock state and omit ASCII information on key release. `BleKbdHost` maintains `NumLock` state on the host (enabled by default, toggled by `0x53` or `setNumLock()`) and clears `ev.ascii = 0` on opt-in key-up events (`setKeyReleaseEvents(true)`), so simple text loops checking `ev.ascii != 0` work out of the box without duplicate characters.

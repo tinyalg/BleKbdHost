@@ -12,15 +12,17 @@ All pairing and connection methods are **non-blocking**. They signal the backgro
 
 | Method | Description |
 | --- | --- |
-| `void begin(const char* hostName = "ESP32-BleHost", bool initBleStack = true)` | Starts the background BLE host task. Enters `WaitingReconnect` if bonds exist, otherwise `Idle`. Set `initBleStack = false` if your app already called `NimBLEDevice::init()`. |
-| `void startPairing(uint32_t timeoutMs = 30000)` | Disconnects any active session and scans for new BLE HID keyboards (`0x1812`) for `timeoutMs` milliseconds. |
-| `void cancelPairing()` | Cancels an active pairing scan and returns to `WaitingReconnect` (if bonds exist) or `Idle`. |
-| `void requestUnpair()` | Disconnects, deletes all saved NimBLE bonds and cached NVS device names, and transitions to `Idle`. |
+| `void setPasscodePairing(bool enable)` | Enables (`true`) or disables (`false`, default) 6-digit Passkey Entry (MITM) pairing. **Call before `begin()`** when `initBleStack = true`. Keyboards without key-entry capability (`NoInputNoOutput`) automatically fall back to `Just Works`. |
+| `bool getPasscodePairing() const` | Returns `true` if 6-digit passcode pairing mode is enabled. |
+| `void begin(const char* hostName = "ESP32-BleHost", bool initBleStack = true)` | Starts the background BLE host task. Enters `WaitingReconnect` if bonds exist, otherwise `Idle`. Set `initBleStack = false` if your app already initialized `NimBLEDevice` and security settings. |
+| `void startPairing(uint32_t timeoutMs = 30000)` | Aborts any active connection or setup, disconnects, and scans for new BLE HID keyboards (`0x1812`) for `timeoutMs` milliseconds. |
+| `void cancelPairing()` | Cancels an active `PairingScan` or aborts an in-progress `Connecting` attempt (including an active 6-digit passcode wait), then returns to `WaitingReconnect` (if bonds exist) or `Idle`. |
+| `void requestUnpair()` | Disconnects (or aborts `Connecting`), deletes all saved NimBLE bonds and cached NVS device names, and transitions to `Idle`. |
 | `bool hasSavedBond() const` | Returns `true` if flash storage contains at least one paired keyboard bond. Call after `begin()`. |
 | `int getPairedCount() const` | Returns the total number of stored paired keyboards (`0` if called before `begin()`). |
 | `bool getPairedDevice(int index, PairedDevice& outDevice) const` | Populates `outDevice` with the MAC address, cached NVS device name, and active connection status for bond `index` (`0` to `getPairedCount() - 1`). Returns `false` if called before `begin()` or if `index` is out of range. |
 
-### Status queries
+### Status and passcode queries
 
 | Method | Description |
 | --- | --- |
@@ -30,8 +32,10 @@ All pairing and connection methods are **non-blocking**. They signal the backgro
 | `uint32_t getPairingRemainingSec() const` | Returns remaining seconds rounded up while in `PairingScan` (`0` in all other states). |
 | `const char* getDeviceName() const` | Returns the connected keyboard's resolved name, or `""` when disconnected. |
 | `Error getLastError() const` | Returns the most recent connection or pairing error (`None`, `PairingTimeout`, `ConnectFailed`, `AuthFailed`, `NoHidService`, `SubscribeFailed`). Resets on `startPairing()`, `requestUnpair()`, or a successful connection. |
+| `bool pollPasscode(uint32_t& outPasscode)` | Returns `true` **once** per pairing prompt when a keyboard requests 6-digit Passkey Entry during `Connecting`, writing the 6-digit code (`100000`–`999999`) to `outPasscode`. Display this code and prompt the user to type all 6 digits followed by `Enter` on the keyboard. |
+| `bool getActivePasscode(uint32_t& outPasscode) const` | Returns `true` continuously while the host is waiting for the user to finish entering the 6-digit passcode on the keyboard; clears automatically once authentication completes, fails, or disconnects. |
 
-### Key input, LED output, and layout
+### Key input, LED output, layout, and diagnostics
 
 | Method | Description |
 | --- | --- |
@@ -42,7 +46,10 @@ All pairing and connection methods are **non-blocking**. They signal the backgro
 | `bool sendLedReport(uint8_t ledMask)` | Writes a 1-byte LED output report to Boot Keyboard Output (`0x2A32`). Bit 0 (`0x01`): NumLock, Bit 1 (`0x02`): CapsLock, Bit 2 (`0x04`): ScrollLock. Returns `true` if the write succeeds, or `false` if disconnected or unsupported by the keyboard. |
 | `void setLayout(Layout layout)` | Switches keymap decoding at runtime between `Layout::US` (default) and `Layout::JIS`. |
 | `Layout getLayout() const` | Returns the active keymap layout. |
-| `void setRawReportCallback(RawReportCallback cb)` | Registers a callback `void (*)(uint16_t handle, const uint8_t* data, size_t len)` invoked on every incoming BLE HID notification before decoding. Pass `nullptr` to disable. Keep handlers brief because they run in the NimBLE notification task context. |
+| `void setNumLock(bool enable)` | Sets the host-side `NumLock` state (`true` by default). Pressing physical `NumLock` (`0x53`) on a keyboard also toggles this state automatically. |
+| `bool getNumLock() const` | Returns `true` when keypad keys (`0x59`–`0x63`) decode to digits and `.`, or `false` when they decode to navigation/editing `SpecialKey` values. |
+| `void setRawReportCallback(RawReportCallback cb)` | Registers `void (*)(uint16_t handle, const uint8_t* data, size_t len)` invoked on every incoming BLE HID notification before decoding. Pass `nullptr` to disable. Keep handlers brief because they run in the NimBLE notification task context. |
+| `void setDebugLogCallback(DebugLogCallback cb)` | Registers `void (*)(const char* message)` to receive formatted BLE/SMP/HOGP diagnostic lines at runtime without requiring `-DBLE_KBD_HOST_DEBUG`. Pass `nullptr` to disable (and skip debug-only GATT descriptor inspection). |
 
 ---
 
@@ -67,7 +74,9 @@ struct KeyEvent {
 };
 ```
 
-> **Control keys (`Enter`, `Backspace`, `Tab`):** Always populate `ev.special` on both key-down and key-up. On key-down (`pressed == true`), they also set `ev.ascii` (`'\n'`, `'\b'`, `'\t'`); on key-up (`pressed == false`), `ev.ascii` is `0`. All other `SpecialKey` items always set `ev.ascii = 0`.
+> **Control keys (`Enter`, `Backspace`, `Tab`):** Always populate `ev.special` on both key-down and key-up (including Keypad Enter `0x58`). On key-down (`pressed == true`), they also set `ev.ascii` (`'\n'`, `'\b'`, `'\t'`); on key-up (`pressed == false`), `ev.ascii` is `0`. All other `SpecialKey` items always set `ev.ascii = 0`.
+>
+> **Numeric keypad (`0x53`–`0x63`, `0x67`):** Operator keys (`/`, `*`, `-`, `+`, `=`, and Keypad `Enter`) always produce their characters regardless of `NumLock`. When `getNumLock() == true` (default), `0x59`–`0x63` produce `'1'`–`'9'`, `'0'`, and `'.'`. When `getNumLock() == false`, they map to `End`, `Down`, `PageDown`, `Left`, no-op (`0x5D` Keypad 5), `Right`, `Home`, `Up`, `PageUp`, `Insert`, and `Delete`.
 >
 > **Key release events:** Disabled by default (`setKeyReleaseEvents(false)`). When enabled, releasing a key queues an event with `ev.pressed = false` and **`ev.ascii = 0`** for all keys, while preserving `ev.keycode`, `ev.special`, and `ev.consumerCode` to identify which key was released. Standalone modifier changes (`Shift`, `Ctrl`, `Alt`, `GUI` pressed or released alone) don't generate events.
 
@@ -94,7 +103,7 @@ struct PairedDevice {
 - `Error::None`
 - `Error::PairingTimeout`: Pairing scan expired (`timeoutMs`) before a connection completed.
 - `Error::ConnectFailed`: BLE link connection timed out or failed.
-- `Error::AuthFailed`: `secureConnection()` failed (for example, pairing was rejected, the peer lost its bond, or the keyboard requires Passkey Entry).
+- `Error::AuthFailed`: `secureConnection()` failed—for example, an incorrect passcode was entered, passcode entry timed out, the peer lost its saved bond, or the keyboard requires Passkey Entry while `setPasscodePairing(false)` is active.
 - `Error::NoHidService`: Connected peripheral doesn't expose service `0x1812`.
 - `Error::SubscribeFailed`: Host couldn't subscribe to notifications on either `0x2A4D` or `0x2A22`. During a new pairing (`PairingScan`), any temporary bond is automatically rolled back; during reconnection (`WaitingReconnect`), saved bonds are preserved.
 
@@ -104,9 +113,9 @@ struct PairedDevice {
 | --- | --- |
 | **None** | `None` |
 | **Editing and navigation** | `Enter`, `Backspace`, `Tab`, `Escape`, `Delete`, `Insert`, `Home`, `End`, `PageUp`, `PageDown`, `Right`, `Left`, `Down`, `Up` |
-| **Function and lock** | `CapsLock`, `F1` to `F12`, `PrintScreen`, `ScrollLock`, `Pause` |
+| **Function and lock** | `CapsLock`, `NumLock` (`0x53`), `F1` to `F12`, `PrintScreen`, `ScrollLock`, `Pause` |
 | **JIS and Japanese input** | `HankakuZenkaku` (`0x35`, JIS mode only), `KatakanaHiragana` (`0x88`), `Henkan` (`0x8A`), `Muhenkan` (`0x8B`), `Kana` (`0x90`), `Eisu` (`0x91`) |
-| **Consumer Control (`0x0C`)** | `Power` (`0x0030`), `BrightnessUp` (`0x006F`), `BrightnessDown` (`0x0070`), `MediaNext` (`0x00B5`), `MediaPrev` (`0x00B6`), `MediaStop` (`0x00B7`), `MediaPlayPause` (`0x00CD`), `VolumeMute` (`0x00E2`), `VolumeUp` (`0x00E9`), `VolumeDown` (`0x00EA`), `AcSearch` (`0x0221`), `AcHome` (`0x0223`), `AcBack` (`0x0224`), `AcForward` (`0x0225`) |
+| **Consumer Control (`0x0C`)** | `Power` (`0x0030`), `BrightnessUp` (`0x006F`), `BrightnessDown` (`0x0070`), `MediaNext` (`0x00B5`), `MediaPrev` (`0x00B6`), `MediaStop` (`0x00B7`), `MediaPlayPause` (`0x00CD`), `VolumeMute` (`0x00E2`), `VolumeUp` (`0x00E9`), `VolumeDown` (`0x00EA`), `Calculator` (`0x0192`), `AcSearch` (`0x0221`), `AcHome` (`0x0223`), `AcBack` (`0x0224`), `AcForward` (`0x0225`), `AcShowAllWindows` (`0x029F`) |
 
 ### `BleKbdHost::Layout`
 
@@ -138,9 +147,18 @@ JIS keyboards print Hiragana legends on standard keys, but hardware keyboards **
 
 ## Debug logging
 
-The library disables internal serial logs by default so they never interfere with user serial protocols. To turn on connection logs, add `-DBLE_KBD_HOST_DEBUG` to `build_flags` in `platformio.ini`:
+Internal logs are disabled by default so they never interfere with user serial protocols and skip debug-only GATT descriptor reads during connection setup.
 
-```ini
-build_flags =
-    -DBLE_KBD_HOST_DEBUG
-```
+You can enable detailed BLE/SMP/HOGP logs in two ways:
+
+1. **Runtime callback (recommended for sketches):** Register a handler before `begin()`:
+   ```cpp
+   keyboard.setDebugLogCallback([](const char* msg) {
+       Serial.println(msg);
+   });
+   ```
+2. **Compile-time flag:** Add `-DBLE_KBD_HOST_DEBUG` to `build_flags` in `platformio.ini` to print directly to `Serial`:
+   ```ini
+   build_flags =
+       -DBLE_KBD_HOST_DEBUG
+   ```

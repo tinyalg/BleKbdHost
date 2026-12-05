@@ -18,13 +18,15 @@ Additionally verified on:
 
 - **THREEPPY MK108:** `Just Works` pairing, standard 8-byte HID input report, and 2-byte array Consumer Control report, JIS layout.
 
-    ![THREEPPY Bluetooth keyboard MK108](jis.jpeg)
+    ![THREEPPY Bluetooth keyboard MK108](jis.jpeg){width="500"}
 
 - **BUFFALO BSKBB335SV:** `Just Works` pairing, extended 11-byte HID input report, and 2-byte array Consumer Control report, US layout.
 
-    ![BUFFALO Bluetooth keyboard BSKBB335SV](us.jpeg)
+    ![BUFFALO Bluetooth keyboard BSKBB335SV](us.jpeg){width="500"}
 
 - **Logicool / Logitech K250 (`K250GRd`):** 6-digit `Passkey Entry` (MITM) pairing (`setPasscodePairing(true)`), compact 7-byte HID input report without a reserved byte, and 10-bit bitmap Consumer Control report (Report ID 5), full-size JIS layout with numeric keypad.
+
+    ![Logicool / Logitech K250](k250_jis.jpeg){width="650"}
 
 ---
 

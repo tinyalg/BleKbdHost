@@ -1,0 +1,11 @@
+idf_component_register(
+    SRCS
+        "src/BleKbdHost.cpp"
+        "src/internal/BleKbdHid.cpp"
+    INCLUDE_DIRS
+        "src"
+    PRIV_REQUIRES
+        nvs_flash
+        esp_timer
+        bt
+)

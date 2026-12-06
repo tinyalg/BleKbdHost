@@ -6,3 +6,4 @@ Thumbs.db
 .vale/styles/Microsoft/
 site/
 BleKbdHost-*.tar.gz
+dist/

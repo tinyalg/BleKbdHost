@@ -1,0 +1,9 @@
+version: "0.4.0"
+description: "Non-blocking BLE HID Keyboard Host (HOGP Central) library for ESP32"
+url: "https://blekbdhost.tinyalg.com"
+dependencies:
+  idf: ">=5.0"
+  h2zero/esp-nimble-cpp:
+    version: "^2.5.2"
+    rules:
+      - if: "target in [esp32, esp32s3, esp32c3, esp32c6, esp32h2]"

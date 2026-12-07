@@ -1,14 +1,14 @@
 # Design notes
 
-`BleKbdHost` sits between your application loop and **NimBLE-Arduino**, turning low-level BLE protocol steps into a non-blocking, five-state keyboard host that stays responsive and cool in compact enclosures.
+`BleKbdHost` sits between your application and the NimBLE C++ stack (**NimBLE-Arduino** on Arduino, **esp-nimble-cpp** on ESP-IDF), turning low-level BLE protocol steps into a non-blocking, five-state keyboard host that stays responsive and cool in compact enclosures.
 
 ## Architecture overview (the big picture)
 
-Connecting a BLE keyboard spans several protocol layers. `BleKbdHost` leaves radio and BLE stack management to **NimBLE-Arduino**, handles the **HID over GATT Profile (HOGP)** workflow in a background FreeRTOS task, and exposes a minimal non-blocking boundary to your `loop()`.
+Connecting a BLE keyboard spans several protocol layers. `BleKbdHost` leaves radio and BLE stack management to **NimBLE-Arduino** / **esp-nimble-cpp**, handles the **HID over GATT Profile (HOGP)** workflow in a background FreeRTOS task, and exposes a minimal non-blocking boundary to your main loop.
 
 ```mermaid
 flowchart TB
-    subgraph App["Your Application (Arduino loop)"]
+    subgraph App["Your Application (Arduino loop / ESP-IDF task)"]
         UI["Buttons / Touch / LEDs / Display"]
     end
 
@@ -18,7 +18,7 @@ flowchart TB
         NVS["NVS Device<br>Name Cache"]
     end
 
-    subgraph Stack["NimBLE-Arduino (BLE Stack)"]
+    subgraph Stack["NimBLE C++ Stack (NimBLE-Arduino / esp-nimble-cpp)"]
         GAP["GAP<br>Scan & Connect"]
         SMP["SMP<br>Just Works / Passcode Bond"]
         GATT["GATT Client<br>Services & Notify"]
@@ -36,23 +36,23 @@ flowchart TB
 
 | Layer | Protocol / mechanism | What it handles |
 | --- | --- | --- |
-| **Your application** | Arduino `loop()` | Polls `pollStateChange()`, `pollPasscode()`, and `pollEvent()`, drives LEDs/displays, and triggers `startPairing()`, `cancelPairing()`, or `requestUnpair()` from your UI. |
+| **Your application** | Arduino `loop()` / ESP-IDF task | Polls `pollStateChange()`, `pollPasscode()`, and `pollEvent()`, drives LEDs/displays, and triggers `startPairing()`, `cancelPairing()`, or `requestUnpair()` from your UI. |
 | **`BleKbdHost`** | FreeRTOS task + Queue + NVS | Manages the 5-state lifecycle, scan duty cycles, slave-latency deferral during setup, RPA address matching, HOGP initialization order, Report Map Consumer bitmap parsing, US/JIS/numpad decoding, and NVS device name caching. |
-| **`NimBLE-Arduino`** | GAP, SMP, GATT | Performs radio scanning, link establishment, `Just Works` or 6-digit `Passkey Entry` (MITM) encryption and flash bond storage, GATT service discovery, and notification callbacks. |
+| **`NimBLE-Arduino` / `esp-nimble-cpp`** | GAP, SMP, GATT | Performs radio scanning, link establishment, `Just Works` or 6-digit `Passkey Entry` (MITM) encryption and flash bond storage, GATT service discovery, and notification callbacks. |
 
 ### Source layout (`src/` vs `src/internal/`)
 
-`src/BleKbdHost.h` is the single public header exposed to sketches, using the Pimpl idiom (`struct Impl`) so NimBLE and FreeRTOS headers never leak into application code. Internally, `src/BleKbdHost.cpp` manages the NimBLE task, SMP callbacks, GATT setup, and NVS cache, while NimBLE-independent HID Report Map parsing, keymap tables, and diagnostic label helpers live under `src/internal/`.
+`src/BleKbdHost.h` is the single public header exposed to applications, using the Pimpl idiom (`struct Impl`) so NimBLE and FreeRTOS headers never leak into user code. Internally, `src/BleKbdHost.cpp` manages the NimBLE task, SMP callbacks, GATT setup, and NVS cache, while NimBLE-independent HID Report Map parsing, keymap tables, and diagnostic label helpers live under `src/internal/`.
 
 ---
 
 ## End-to-end connection sequence
 
-The sequence below shows how `BleKbdHost` coordinates NimBLE layers across **initial pairing**, **keystroke delivery**, and **fast low-power reconnection** without blocking `loop()`.
+The sequence below shows how `BleKbdHost` coordinates NimBLE layers across **initial pairing**, **keystroke delivery**, and **fast low-power reconnection** without blocking your main loop.
 
 ```mermaid
 sequenceDiagram
-    participant App as App (loop)
+    participant App as App (main loop)
     participant Host as BleKbdHost (Worker)
     participant NimBLE as NimBLE (GAP/SMP/GATT)
     participant KB as BLE Keyboard
@@ -108,7 +108,7 @@ Standard BLE client tutorials—such as reading a temperature sensor—rarely wo
 - **Report Map parsing and multi-characteristic subscription:** Many keyboards expect the host to read the Report Map (`0x2A4B`) and switch to Report Mode (`0x2A4E = 0x01`) just like desktop operating systems. `BleKbdHost` also parses `0x2A4B` alongside Report Reference descriptors (`0x2908`) to map 1-bit bitmap Consumer Control reports automatically, and subscribes to every Notify-capable `0x2A4D` endpoint (falling back to Boot Keyboard Input `0x2A22` only if none exist).
 - **Deferring slave latency during HOGP setup:** On reconnection, battery-powered keyboards frequently request high peripheral slave latency (for example, skipping 20–23 connection events, or ~360 ms per GATT round-trip) right after link re-encryption. If accepted immediately, multi-characteristic discovery and subscription can stall for tens of seconds. `BleKbdHost` temporarily rejects non-zero latency updates while in `State::Connecting`—and resolves bonded device names from NVS before querying `GAP 0x2A00`—then restores the keyboard's preferred power-saving parameters right before entering `State::Connected`.
 - **RPA address normalization on reconnect:** After bonding, keyboards using Resolvable Private Addresses can advertise with resolved address types (`PUBLIC_ID` / `RANDOM_ID`). Normalizing address types and matching against NimBLE's stored bond list prevents "pairs once, never reconnects" failures.
-- **Background FreeRTOS worker:** Connection setup, service discovery, passcode entry, and encryption can take seconds. Running them in a dedicated task (`BleKbTask`) keeps `loop()`, display refreshes, and touch input responsive.
+- **Background FreeRTOS worker:** Connection setup, service discovery, passcode entry, and encryption can take seconds. Running them in a dedicated task (`BleKbTask`) keeps your main loop, display refreshes, and touch input responsive.
 
 ### Five-state lifecycle and scan strategy
 
@@ -126,6 +126,6 @@ Standard BLE client tutorials—such as reading a temperature sensor—rarely wo
 
 Embedded boards lack a built-in OS Bluetooth settings screen, and their available controls vary widely—from headless boards to touchscreens. Keeping UI logic outside `BleKbdHost` lets one core work across all of them:
 
-- **Transition-driven status and passcode hooks (`pollStateChange()` / `pollPasscode()`):** Displays, LEDs, and serial prompts update only when the state changes or when a keyboard requests a 6-digit passcode, rather than polling strings on every `loop()` cycle.
+- **Transition-driven status and passcode hooks (`pollStateChange()` / `pollPasscode()`):** Displays, LEDs, and serial prompts update only when the state changes or when a keyboard requests a 6-digit passcode, rather than polling strings on every loop iteration.
 - **Provision once, run standalone:** Because bonds (including MITM-authenticated LTKs) and device names persist in flash/NVS, non-touch boards (such as `ScreenWithoutTouch`) can pair over USB Serial during initial setup, then reconnect automatically without re-entering passcodes or sacrificing physical buttons to a pairing menu.
 - **Host-side keypad and key-release handling:** Standard HID keyboards transmit fixed usage codes for keypad keys regardless of lock state and omit ASCII information on key release. `BleKbdHost` maintains `NumLock` state on the host (enabled by default, toggled by `0x53` or `setNumLock()`) and clears `ev.ascii = 0` on opt-in key-up events (`setKeyReleaseEvents(true)`), so simple text loops checking `ev.ascii != 0` work out of the box without duplicate characters.

@@ -95,9 +95,10 @@ Additionally verified on:
 
 ## Inspect unsupported keyboards
 
-If a keyboard connects (`State::Connected`) during [QuickStart](getting-started.md) but certain keys don't register, flash `examples/M5Core2_KeyInspector` or attach the diagnostic and raw report callbacks before `begin()` to inspect the Report Map, characteristic handles, and raw bytes transmitted:
+If a keyboard connects (`State::Connected`) during [QuickStart](getting-started.md) but certain keys don't register, flash `examples/M5Core2_KeyInspector` (Arduino) or attach the diagnostic and raw report callbacks before `begin()` to inspect the Report Map, characteristic handles, and raw bytes transmitted:
 
 ```cpp
+// On ESP-IDF, replace Serial.println / Serial.printf with printf.
 keyboard.setDebugLogCallback([](const char* msg) {
     Serial.println(msg);
 });

@@ -30,4 +30,4 @@ files:
     - "main/**/*"
 
 examples:
-  - path: idf_examples/quickstart
+  - path: idf_examples/idf_quickstart

@@ -17,13 +17,15 @@
         "m5stack",
         "m5stickc"
     ],
+    "homepage": "https://blekbdhost.tinyalg.com",
     "repository": {
         "type": "git",
         "url": "https://github.com/tinyalg/BleKbdHost.git"
     },
     "authors": [
         {
-            "name": "lwgena",
+            "name": "TinyAlg",
+            "url": "https://tinyalg.com",
             "maintainer": true
         }
     ],

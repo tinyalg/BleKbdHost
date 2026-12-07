@@ -5,9 +5,12 @@ Before integrating `BleKbdHost` into your own project, test your Bluetooth keybo
 
 ## Requirements
 
-- **Hardware:** ESP32-based board (such as generic ESP32, M5StickC Plus, M5Stack Basic/Gray, or M5Stack Core2)
-- **Framework:** Arduino core for ESP32 (tried with v2.0.17 on PlatformIO and v3.3.12 on Arduino IDE)
-- **Dependencies:** `h2zero/NimBLE-Arduino` **v2.5.2 or later** (and `M5Unified` v0.2.29 or later on M5Stack boards)
+- **Hardware:** ESP32-based board (ESP32, ESP32-S3, ESP32-C3, ESP32-C6, or ESP32-H2)
+- **Framework & Dependencies:**
+  - **Arduino (PlatformIO / Arduino IDE):** Arduino core for ESP32 with `h2zero/NimBLE-Arduino` **v2.5.2 or later** (and `M5Unified` v0.2.29 or later on M5Stack boards)
+  - **ESP-IDF (native):** ESP-IDF **v5.0 or later** with `h2zero/esp-nimble-cpp` **v2.5.2 or later** (resolved automatically via the ESP Component Registry)
+
+> **Using native ESP-IDF?** Jump directly to [Using with ESP-IDF](#using-with-esp-idf) for ESP Component Registry commands, required `sdkconfig` settings, and an `app_main()` template.
 
 ---
 
@@ -44,8 +47,8 @@ pio run -e quickstart -t upload -t monitor
 2. **Typing:** Type letters, numbers (including numeric keypad keys if present), symbols, `Enter`, and `Backspace` on your keyboard and confirm they appear in the Serial Monitor.
    - *JIS keyboard users:* Uncomment `keyboard.setLayout(BleKbdHost::Layout::JIS);` in `setup()` and switch multi-OS keyboards to **Windows mode** if symbols don't match keycaps.
 3. **Sleep & Reconnection:** Turn off the keyboard (or let it enter sleep mode), then turn it back on or press a key. Confirm that it reconnects automatically without re-entering a passcode.
-   - To test another keyboard (or cancel an active scan / passcode wait), send **`p`** from the Serial Monitor.
-   - To erase all saved bonds, send **`u`** from the Serial Monitor.
+    - To test another keyboard (or cancel an active scan / passcode wait), send **`p`** from the Serial Monitor.
+    - To erase all saved bonds, send **`u`** from the Serial Monitor.
 
 ### `QuickStart` sketch (`examples/QuickStart/QuickStart.ino`)
 
@@ -332,8 +335,6 @@ stateDiagram-v2
 > * Calling `requestUnpair()` from any state clears all saved bonds and returns immediately to `Idle`.
 > * Calling `startPairing()` while `Connecting` or `Connected` disconnects the current keyboard and enters `PairingScan`.
 > * If a connection attempt in `Connecting` fails on reconnect or after the pairing timer has already expired, the host returns directly to `WaitingReconnect` (if saved bonds exist) or `Idle` (if none exist).
-> 
-> 
 
 ---
 
@@ -359,14 +360,113 @@ keyboard.begin("MyCustomApp", false);
 
 ---
 
+## Using with ESP-IDF
+
+`BleKbdHost` compiles natively on **ESP-IDF v5.0+** (using `h2zero/esp-nimble-cpp`) with the exact same C++ API as Arduino.
+
+### 1. Try the ESP-IDF `idf_quickstart` example
+
+Create a standalone project directly from the ESP Component Registry, set your chip target (such as `esp32` or `esp32s3`), and flash:
+
+```bash
+idf.py create-project-from-example "tinyalg/blekbdhost:idf_quickstart"
+cd idf_quickstart
+idf.py set-target esp32s3
+idf.py flash monitor
+```
+
+The console workflow (`'p'` to pair/cancel, `'u'` to unpair, 6-digit passcode prompt, and live typing) is identical to the Arduino `QuickStart` in [Step 1](#2-run-the-3-point-check) and [Step 2](#step-2-check-the-test-result).
+
+> **Native USB Serial/JTAG boards (ESP32-S3 / C3 / C6 / H2):** By default, ESP-IDF treats USB Serial/JTAG as an output-only secondary console, so typing `'p'` or `'u'` in `idf.py monitor` won't register. Uncomment `CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y` in `sdkconfig.defaults` (before running `set-target`, or delete `sdkconfig` and rebuild) to enable console input over native USB.
+>
+> **Switching from Arduino on the same board:** Arduino and ESP-IDF default partition tables use different NVS sizes. Run `idf.py erase-flash` once when switching frameworks so stale partition data does not corrupt NVS bond storage.
+
+### 2. Add `BleKbdHost` to an existing ESP-IDF project
+
+1. Add the component dependency (this automatically pulls `h2zero/esp-nimble-cpp`):
+
+    ```bash
+    idf.py add-dependency "tinyalg/blekbdhost"
+    ```
+
+2. Enable NimBLE Central/Observer roles and **NVS bond persistence** in your project's `sdkconfig.defaults` (without `CONFIG_BT_NIMBLE_NVS_PERSIST=y`, paired bonds are lost on reboot):
+
+    ```ini
+    CONFIG_BT_ENABLED=y
+    CONFIG_BT_NIMBLE_ENABLED=y
+    CONFIG_BT_NIMBLE_ROLE_CENTRAL=y
+    CONFIG_BT_NIMBLE_ROLE_OBSERVER=y
+    CONFIG_BT_NIMBLE_NVS_PERSIST=y
+    ```
+
+
+*(If your project already has a generated `sdkconfig`, delete it or apply these options via `idf.py menuconfig`.)*
+
+### 3. Minimal `app_main()` integration
+
+Initialize `nvs_flash` at startup, then use `BleKbdHost` inside `app_main()` or a dedicated FreeRTOS task:
+
+```cpp
+#include <cstdio>
+#include <unistd.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "nvs_flash.h"
+#include "BleKbdHost.h"
+
+static BleKbdHost keyboard;
+
+extern "C" void app_main(void) {
+    esp_err_t ret = nvs_flash_init();
+    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        ret = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(ret);
+
+    // keyboard.setLayout(BleKbdHost::Layout::JIS); // Optional: JIS layout
+    keyboard.setPasscodePairing(true);              // Optional: Enable 6-digit PIN pairing
+    keyboard.begin("ESP32-BleHost");
+
+    if (!keyboard.hasSavedBond()) {
+        keyboard.startPairing(30000);
+    }
+
+    while (true) {
+        BleKbdHost::State state;
+        if (keyboard.pollStateChange(state) && state == BleKbdHost::State::Connected) {
+            printf("Connected to: %s\n", keyboard.getDeviceName());
+        }
+
+        uint32_t passcode = 0;
+        if (keyboard.pollPasscode(passcode)) {
+            printf("Type passcode %06lu and press Enter\n", (unsigned long)passcode);
+        }
+
+        BleKbdHost::KeyEvent ev;
+        while (keyboard.pollEvent(ev)) {
+            if (ev.ascii != 0) {
+                putchar(ev.ascii);
+                fflush(stdout);
+                fsync(fileno(stdout));
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+}
+```
+
+---
+
 ## Included examples
 
-The `examples/` directory provides five sketches (all with 6-digit passcode pairing enabled out of the box):
+The repository provides five Arduino sketches in `examples/` and a native ESP-IDF project in `idf_examples/` (all with 6-digit passcode pairing enabled out of the box):
 
 - **`examples/QuickStart`:** Minimal serial monitor sketch for any ESP32 board with no display dependencies.
 - **`examples/ScreenWithoutTouch`:** Standalone display sketch for non-touch M5Stack boards (such as M5StickC Plus and M5Stack Basic)—pair in advance over USB Serial, then unplug the cable and type onto the screen with a color connection badge.
 - **`examples/M5Core2_Basic`:** Touchscreen UI demonstration for M5Stack Core2 with connection state and passcode badges, pairing and unpairing controls, a saved device list from NVS, and a live text input area.
 - **`examples/M5Core2_KeyInspector`:** Diagnostic utility for M5Stack Core2 that logs BLE/HOGP setup details and raw HID packets alongside decoded `KeyEvent` fields, with runtime `US`/`JIS` switching and a `NumLock` indicator.
 - **`examples/KeyReleaseEvents`:** Serial monitor sketch demonstrating opt-in key-up (`ev.pressed == false`) events and held-key tracking.
+- **`idf_examples/idf_quickstart` (ESP-IDF):** Native ESP-IDF console counterpart to `QuickStart` with identical `'p'` / `'u'` commands and 6-digit passcode prompts.
 
 See [Examples](examples.md) for setup details, screen layouts, and controls.

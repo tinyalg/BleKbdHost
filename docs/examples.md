@@ -8,6 +8,8 @@ The `examples/` directory contains five sample applications. All five examples e
 4. **`M5Core2_KeyInspector`:** Hardware diagnostic and keymap verification tool for **M5Stack Core2** with live HID Usage inspection, runtime US/JIS and `NumLock` status, BLE/HOGP diagnostic logging, raw packet dumps, and unmapped key tracking.
 5. **`KeyReleaseEvents`:** Serial example for any ESP32 board demonstrating opt-in key-up (`pressed == false`) events and N-key rollover tracking for games, controllers, and emulators.
 
+> **Native ESP-IDF users:** A standalone ESP-IDF counterpart to `QuickStart` is provided in [`idf_examples/idf_quickstart`](#esp-idf-idf_quickstart).
+
 ---
 
 ## Build and flash the examples
@@ -247,3 +249,30 @@ Commands: [p] Pair/Cancel  [u] Unpair  [r] Toggle Release  [l] US/JIS
 [DOWN] consumer=0x00EA special=VolumeDown(47) ascii=0x00 (none)  | Held: [Consumer:0x00EA]
 [UP  ] consumer=0x00EA special=VolumeDown(47) ascii=0x00 (none)  | Held: (none)
 ```
+
+---
+
+## ESP-IDF: `idf_quickstart`
+
+Source: `idf_examples/idf_quickstart/main/main.cpp`
+
+A native ESP-IDF v5.0+ console application providing the exact same behavior and serial commands (`'p'` to pair/cancel, `'u'` to unpair, 6-digit passcode prompts, saved bond listing, and live ASCII typing) as [`examples/QuickStart`](#1-quickstart).
+
+### Create and flash from the ESP Component Registry
+
+```bash
+idf.py create-project-from-example "tinyalg/blekbdhost:idf_quickstart"
+cd idf_quickstart
+idf.py set-target esp32s3   # or esp32, esp32c3, esp32c6, esp32h2
+idf.py flash monitor
+```
+
+### Build from a cloned repository
+
+```bash
+cd BleKbdHost/idf_examples/idf_quickstart
+idf.py set-target esp32s3
+idf.py flash monitor
+```
+
+> **Console input over native USB (`ESP32-S3` / `C3` / `C6` / `H2`):** If your board connects via its built-in USB Serial/JTAG port rather than an external USB-UART bridge, uncomment `CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y` in `sdkconfig.defaults` before building so `'p'` and `'u'` keystrokes from `idf.py monitor` reach `stdin`.

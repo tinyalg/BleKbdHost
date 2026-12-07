@@ -1,0 +1,162 @@
+name: Publish ESP Component Registry
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Run dry-run check without publishing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  esp-verify:
+    name: ESP Component Pack & Verify
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.x"
+
+      - name: Install idf-component-manager (compote)
+        run: pip install --upgrade idf-component-manager
+
+      - name: Pack component and examples
+        run: |
+          mkdir -p /tmp/esp-dist
+          compote component pack \
+            --name blekbdhost \
+            --namespace tinyalg \
+            --project-dir . \
+            --dest-dir /tmp/esp-dist
+
+      - name: Verify versions and packed archives
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || '' }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import sys
+          import tarfile
+          import yaml
+
+          with open("idf_component.yml", encoding="utf-8") as f:
+              meta = yaml.safe_load(f)
+
+          ver = str(meta.get("version", "")).strip()
+          if not ver:
+              print("ERROR: version missing in idf_component.yml", file=sys.stderr)
+              sys.exit(1)
+
+          with open("library.json", encoding="utf-8") as f:
+              pio_ver = str(json.load(f).get("version", "")).strip()
+
+          if ver != pio_ver:
+              print(f"ERROR: Version mismatch: idf_component.yml ({ver}) != library.json ({pio_ver})", file=sys.stderr)
+              sys.exit(1)
+
+          tag = os.environ.get("RELEASE_TAG", "").strip()
+          if tag:
+              tag_ver = tag.removeprefix("v")
+              if ver != tag_ver:
+                  print(f"ERROR: Tag mismatch: {tag} != idf_component.yml ({ver})", file=sys.stderr)
+                  sys.exit(1)
+
+          dist_dir = pathlib.Path("/tmp/esp-dist")
+          comp_archives = sorted(p for p in dist_dir.glob("blekbdhost_*.tgz") if not p.name.endswith("_examples.tgz"))
+          ex_archives = sorted(dist_dir.glob("blekbdhost_*_examples.tgz"))
+
+          if len(comp_archives) != 1:
+              print(f"ERROR: Expected 1 component archive, found {comp_archives}", file=sys.stderr)
+              sys.exit(1)
+
+          with tarfile.open(comp_archives[0], "r:gz") as tf:
+              names = {m.name.lstrip("./") for m in tf.getmembers() if m.isfile()}
+
+          required = {
+              "CMakeLists.txt",
+              "idf_component.yml",
+              "LICENSE",
+              "README.md",
+              "src/BleKbdHost.h",
+              "src/BleKbdHost.cpp",
+              "src/internal/BleKbdHid.cpp",
+              "src/internal/BleKbdHid.h",
+              "src/internal/BleKbdLabels.h",
+          }
+          missing = sorted(required - names)
+          if missing:
+              print(f"ERROR: Missing required files in component archive: {missing}", file=sys.stderr)
+              sys.exit(1)
+
+          if meta.get("examples"):
+              if len(ex_archives) != 1:
+                  print(f"ERROR: Expected 1 examples archive, found {ex_archives}", file=sys.stderr)
+                  sys.exit(1)
+              with tarfile.open(ex_archives[0], "r:gz") as tf:
+                  ex_names = [m.name.lstrip("./") for m in tf.getmembers() if m.isfile()]
+              if not any(n.endswith("/idf_quickstart/main/main.cpp") for n in ex_names):
+                  print(f"ERROR: idf_quickstart/main/main.cpp missing in examples archive: {ex_names}", file=sys.stderr)
+                  sys.exit(1)
+
+          print(f"OK: Verified version {ver}, component archive ({comp_archives[0].name}), and examples archive.")
+          PY
+
+      - name: Upload packed artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: esp-component-archives
+          path: /tmp/esp-dist/*.tgz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  esp-publish:
+    name: Publish to ESP Component Registry
+    needs: esp-verify
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: esp-registry
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
+
+      - name: Download packed artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: esp-component-archives
+          path: /tmp/esp-dist
+
+      - name: Dry run upload (workflow_dispatch)
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        uses: espressif/upload-components-ci-action@v2
+        with:
+          namespace: tinyalg
+          components: "blekbdhost:."
+          dry_run: true
+
+      - name: Publish to ESP Component Registry (release)
+        if: ${{ github.event_name == 'release' }}
+        uses: espressif/upload-components-ci-action@v2
+        with:
+          namespace: tinyalg
+          components: "blekbdhost:."
+          dry_run: false

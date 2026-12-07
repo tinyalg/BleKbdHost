@@ -26,3 +26,8 @@ files:
     - "LICENSE"
     - "README.md"
     - "src/**/*"
+    - "sdkconfig.defaults"
+    - "main/**/*"
+
+examples:
+  - path: idf_examples/quickstart

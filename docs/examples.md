@@ -269,8 +269,11 @@ idf.py flash monitor
 
 ### Build from a cloned repository
 
+Clone into a lowercase `blekbdhost` directory (ESP-IDF resolves local `override_path` component names from the directory name):
+
 ```bash
-cd BleKbdHost/idf_examples/idf_quickstart
+git clone https://github.com/tinyalg/BleKbdHost.git blekbdhost
+cd blekbdhost/idf_examples/idf_quickstart
 idf.py set-target esp32s3
 idf.py flash monitor
 ```

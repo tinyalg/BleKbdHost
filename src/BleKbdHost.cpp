@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstring>
 #include <esp_random.h>
+#include <vector>
 
 namespace {
     using blekbd::internal::ConsumerBitmapInfo;
@@ -74,13 +75,118 @@ namespace {
         return static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
     }
     
-    void savePeerNameToNvs(const NimBLEAddress& addr, const char* name) {
-        if (!name || name[0] == '\0' || addr.toString() == name) return;
+bool hasNvsKey(nvs_handle_t handle, const NimBLEAddress& addr) {
         char key[13];
         makeNvsKey(addr, key);
+        if (key[0] == '\0') return false;
+        size_t len = 0;
+        return nvs_get_str(handle, key, nullptr, &len) == ESP_OK;
+    }
+
+    bool isPeerInNvs(const NimBLEAddress& addr) {
         nvs_handle_t handle;
+        if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &handle) != ESP_OK) {
+            return false;
+        }
+        bool found = hasNvsKey(handle, addr);
+        nvs_close(handle);
+        return found;
+    }
+
+    // True only if bonded in NimBLE AND recorded in BleKbdHost's own NVS ledger
+    bool isManagedPeerBonded(const NimBLEAddress& addr) {
+        return isPeerBonded(addr) && isPeerInNvs(addr);
+    }
+
+    int countManagedBonds() {
+        int total = NimBLEDevice::getNumBonds();
+        if (total <= 0) return 0;
+        nvs_handle_t handle;
+        if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &handle) != ESP_OK) {
+            return 0;
+        }
+        int managed = 0;
+        for (int i = 0; i < total; i++) {
+            if (hasNvsKey(handle, NimBLEDevice::getBondedAddress(i))) {
+                managed++;
+            }
+        }
+        nvs_close(handle);
+        return managed;
+    }
+
+    bool getManagedBondedAddress(int managedIndex, NimBLEAddress& outAddr) {
+        if (managedIndex < 0) return false;
+        int total = NimBLEDevice::getNumBonds();
+        if (total <= 0) return false;
+        nvs_handle_t handle;
+        if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &handle) != ESP_OK) {
+            return false;
+        }
+        int cur = 0;
+        bool found = false;
+        for (int i = 0; i < total; i++) {
+            NimBLEAddress candidate = NimBLEDevice::getBondedAddress(i);
+            if (hasNvsKey(handle, candidate)) {
+                if (cur == managedIndex) {
+                    outAddr = candidate;
+                    found = true;
+                    break;
+                }
+                cur++;
+            }
+        }
+        nvs_close(handle);
+        return found;
+    }
+
+    int deleteManagedBonds() {
+        int total = NimBLEDevice::getNumBonds();
+        if (total <= 0) return 0;
+
+        std::vector<NimBLEAddress> targets;
+        nvs_handle_t handle;
+        if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &handle) == ESP_OK) {
+            for (int i = 0; i < total; i++) {
+                NimBLEAddress addr = NimBLEDevice::getBondedAddress(i);
+                if (hasNvsKey(handle, addr)) {
+                    targets.push_back(addr);
+                }
+            }
+            nvs_close(handle);
+        }
+
+        int deleted = 0;
+        for (const auto& addr : targets) {
+            bool ok = NimBLEDevice::deleteBond(addr);
+            if (!ok) {
+                ok = NimBLEDevice::deleteBond(toBaseAddress(addr));
+            }
+            if (ok) deleted++;
+        }
+        return deleted;
+    }
+
+    // Record managed keyboard in NVS ledger (stores "" for nameless keyboards; skips write if unchanged)
+    void savePeerRecordToNvs(const NimBLEAddress& addr, const char* name) {
+        const char* val = name ? name : "";
+        char key[13];
+        makeNvsKey(addr, key);
+        if (key[0] == '\0') return;
+
+        char existing[32] = {0};
+        nvs_handle_t handle;
+        if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &handle) == ESP_OK) {
+            size_t len = sizeof(existing);
+            esp_err_t err = nvs_get_str(handle, key, existing, &len);
+            nvs_close(handle);
+            if (err == ESP_OK && strcmp(existing, val) == 0) {
+                return;
+            }
+        }
+
         if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &handle) == ESP_OK) {
-            if (nvs_set_str(handle, key, name) == ESP_OK) {
+            if (nvs_set_str(handle, key, val) == ESP_OK) {
                 nvs_commit(handle);
             }
             nvs_close(handle);
@@ -172,6 +278,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
     bool pairingMode = false;
     char peerName[32] = {0};
     char connectedAddrStr[18] = {0};
+    char connectedIdAddrStr[18] = {0};
     uint8_t prevKeys[10] = {0};      // Supports up to 10 simultaneous keys
     uint16_t prevConsumer = 0;       // Tracks active 16-bit Consumer Control usage (array mode)
     uint32_t prevConsumerBitmap = 0; // Tracks active Consumer Control bits (bitmap mode)
@@ -261,7 +368,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
 
         if (cur == State::WaitingReconnect) {
             // Match bonded keyboards immediately even on initial packets (e.g., Directed Adv)
-            match = isPeerBonded(advertisedDevice->getAddress());
+            match = isManagedPeerBonded(advertisedDevice->getAddress());
         } else if (cur == State::PairingScan && isCompleteResult) {
             // During new pairing, wait for complete Scan Response (onResult) to check HID UUID
             match = advertisedDevice->isAdvertisingService(UUID_HID_SERVICE);
@@ -391,6 +498,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         }
         pLedOutChar = nullptr;
         connectedAddrStr[0] = '\0';
+        connectedIdAddrStr[0] = '\0';
         memset(prevKeys, 0, sizeof(prevKeys));
         prevConsumer = 0;
         prevConsumerBitmap = 0;
@@ -413,7 +521,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         pairingMode = false;
         hasTarget.store(false, std::memory_order_release);
         NimBLEScan* pScan = NimBLEDevice::getScan();
-        int bonds = NimBLEDevice::getNumBonds();
+        int bonds = countManagedBonds();
 
         if (bonds > 0) {
             setState(State::WaitingReconnect);
@@ -732,15 +840,18 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
                  (unsigned)(endInfo.getConnTimeout() * 10));
         }
 
-        // 5. Disconnect and fail if no characteristics were subscribed
+// 5. Disconnect and fail if no characteristics were subscribed
         if (subscribedCount == 0) {
             clearDeferredConnParams();
             NimBLEAddress peerAddr = pClient->getPeerAddress();
+            NimBLEAddress idAddr = pClient->getConnInfo().getIdAddress();
             lastError.store(Error::SubscribeFailed, std::memory_order_release);
             pClient->disconnect();
             if (fromPairingScan) {
                 NimBLEDevice::deleteBond(peerAddr);
                 NimBLEDevice::deleteBond(toBaseAddress(peerAddr));
+                NimBLEDevice::deleteBond(idAddr);
+                NimBLEDevice::deleteBond(toBaseAddress(idAddr));
                 NimBLEDevice::deleteBond(addr);
                 NimBLEDevice::deleteBond(toBaseAddress(addr));
             }
@@ -763,16 +874,23 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
                  updOk ? "Requested" : "FAILED");
         }
 
-        if (strcmp(nameSrc, "NVS Cache") != 0) {
-            savePeerNameToNvs(addr, peerName);
-            NimBLEAddress idAddr = pClient->getConnInfo().getIdAddress();
-            if (idAddr.toString() != addr.toString()) {
-                savePeerNameToNvs(idAddr, peerName);
-            }
-        }
+        NimBLEAddress idAddr = pClient->getConnInfo().getIdAddress();
         std::string addrStr = addr.toString();
+        std::string idAddrStr = idAddr.toString();
+        const char* nameToStore = (strcmp(nameSrc, "MAC Fallback") == 0) ? "" : peerName;
+        savePeerRecordToNvs(addr, nameToStore);
+        if (idAddrStr != "00:00:00:00:00:00" && idAddrStr != addrStr) {
+            savePeerRecordToNvs(idAddr, nameToStore);
+        }
+
         strncpy(connectedAddrStr, addrStr.c_str(), sizeof(connectedAddrStr) - 1);
         connectedAddrStr[sizeof(connectedAddrStr) - 1] = '\0';
+        if (idAddrStr != "00:00:00:00:00:00") {
+            strncpy(connectedIdAddrStr, idAddrStr.c_str(), sizeof(connectedIdAddrStr) - 1);
+            connectedIdAddrStr[sizeof(connectedIdAddrStr) - 1] = '\0';
+        } else {
+            connectedIdAddrStr[0] = '\0';
+        }
 
         logf("[BLE] Ready         : Connected to \"%s\" [%s]", peerName, connectedAddrStr);
         lastError.store(Error::None, std::memory_order_release);
@@ -962,14 +1080,19 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
                 self->stopScan();
                 if (self->pClient && self->pClient->isConnected()) {
                     self->pClient->disconnect();
+                    for (int i = 0; i < 20 && self->pClient->isConnected(); i++) {
+                        vTaskDelay(pdMS_TO_TICKS(10));
+                    }
                 }
                 self->disconnectedFlag.store(false, std::memory_order_release);
-                NimBLEDevice::deleteAllBonds();
+                int removed = deleteManagedBonds();
                 clearAllPeerNamesInNvs();
+                self->logf("[BLE] Unpaired %d managed keyboard bond(s)", removed);
                 self->peerName[0] = '\0';
                 self->connectedAddrStr[0] = '\0';
+                self->connectedIdAddrStr[0] = '\0';
                 self->lastError.store(Error::None, std::memory_order_release);
-                vTaskDelay(pdMS_TO_TICKS(200));
+                vTaskDelay(pdMS_TO_TICKS(100));
                 self->enterDefaultStandby();
                 self->stateChanged.store(true, std::memory_order_release);
                 continue;
@@ -1024,7 +1147,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
                         pScan->clearResults();
                         pScan->start(0, false, true);
                     } else {
-                        self->setState(NimBLEDevice::getNumBonds() > 0 ? State::WaitingReconnect : State::Idle);
+                        self->setState(countManagedBonds() > 0 ? State::WaitingReconnect : State::Idle);
                         vTaskDelay(pdMS_TO_TICKS(1000));
                         self->enterDefaultStandby();
                     }
@@ -1068,6 +1191,7 @@ void BleKbdHost::begin(const char* hostName, bool initBleStack) {
                 initBleStack ? 1 : 0,
                 usePasscode ? "DisplayOnly" : "NoInputNoOutput",
                 usePasscode ? 1 : 0,
+                countManagedBonds(),
                 NimBLEDevice::getNumBonds());
 
     // Pre-create client before workerTask starts so disconnect() is thread-safe during Connecting
@@ -1109,27 +1233,28 @@ void BleKbdHost::requestUnpair() {
 }
 
 bool BleKbdHost::hasSavedBond() const {
-    return impl_->started && NimBLEDevice::getNumBonds() > 0;
+    return impl_->started && countManagedBonds() > 0;
 }
 
 int BleKbdHost::getPairedCount() const {
     if (!impl_->started) return 0;
-    return NimBLEDevice::getNumBonds();
+    return countManagedBonds();
 }
 
 bool BleKbdHost::getPairedDevice(int index, PairedDevice& outDevice) const {
     memset(&outDevice, 0, sizeof(outDevice));
     if (!impl_->started) return false;
 
-    int count = NimBLEDevice::getNumBonds();
-    if (index < 0 || index >= count) return false;
+    NimBLEAddress bondAddr{};
+    if (!getManagedBondedAddress(index, bondAddr)) return false;
 
-    NimBLEAddress bondAddr = NimBLEDevice::getBondedAddress(index);
     std::string addrStr = bondAddr.toString();
     strncpy(outDevice.address, addrStr.c_str(), sizeof(outDevice.address) - 1);
 
     loadPeerNameFromNvs(bondAddr, outDevice.name, sizeof(outDevice.name));
-    outDevice.connected = isConnected() && (strcmp(impl_->connectedAddrStr, outDevice.address) == 0);
+    outDevice.connected = isConnected() &&
+        (strcmp(impl_->connectedAddrStr, outDevice.address) == 0 ||
+         strcmp(impl_->connectedIdAddrStr, outDevice.address) == 0);
     return true;
 }
 

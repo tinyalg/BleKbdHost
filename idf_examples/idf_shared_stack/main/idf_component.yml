@@ -1,0 +1,4 @@
+dependencies:
+  tinyalg/blekbdhost:
+    version: ">=0.5.1"
+    override_path: "../../.."

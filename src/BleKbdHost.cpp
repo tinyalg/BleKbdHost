@@ -5,8 +5,9 @@
 #include <Arduino.h>
 #endif
 #include <NimBLEDevice.h>
+#include <esp_idf_version.h>
+#include <esp_log.h>
 #include <nvs.h>
-#include <nvs_flash.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -37,6 +38,8 @@ namespace {
     const NimBLEUUID UUID_REPORT_REF((uint16_t)0x2908);
 
     const char* NVS_NAMESPACE = "blekbdhost";
+    const char* NVS_ENV_SIG_KEY = "_env_sig";
+    const char* TAG = "BleKbdHost";
 
     // Normalize resolved address types (2: PUBLIC_ID, 3: RANDOM_ID) to base types (0: PUBLIC, 1: RANDOM)
     NimBLEAddress toBaseAddress(const NimBLEAddress& addr) {
@@ -75,7 +78,7 @@ namespace {
         return static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
     }
     
-bool hasNvsKey(nvs_handle_t handle, const NimBLEAddress& addr) {
+    bool hasNvsKey(nvs_handle_t handle, const NimBLEAddress& addr) {
         char key[13];
         makeNvsKey(addr, key);
         if (key[0] == '\0') return false;
@@ -220,14 +223,61 @@ bool hasNvsKey(nvs_handle_t handle, const NimBLEAddress& addr) {
         }
     }
 
+    void buildEnvSignature(char* out, size_t maxLen) {
+#ifdef ARDUINO
+        const char* fw = "ARD";
+#else
+        const char* fw = "IDF";
+#endif
+        snprintf(out, maxLen, "BkH1|%s|%s|%u",
+                 fw,
+                 esp_get_idf_version(),
+                 static_cast<unsigned>(sizeof(struct ble_store_value_sec)));
+    }
+
     void clearAllPeerNamesInNvs() {
+        char sig[64];
+        buildEnvSignature(sig, sizeof(sig));
         nvs_handle_t handle;
         if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &handle) == ESP_OK) {
             if (nvs_erase_all(handle) == ESP_OK) {
+                nvs_set_str(handle, NVS_ENV_SIG_KEY, sig);
                 nvs_commit(handle);
             }
             nvs_close(handle);
         }
+    }
+
+    // Purge stale bonds when flashing across incompatible frameworks/IDF versions
+    bool ensureNvsEnvCompatible(bool allowFullBondPurge,
+                                char* outStored, size_t storedLen,
+                                char* outExpected, size_t expectedLen,
+                                int& outPurgedBonds) {
+        outStored[0] = '\0';
+        outPurgedBonds = 0;
+        buildEnvSignature(outExpected, expectedLen);
+
+        nvs_handle_t handle;
+        bool match = false;
+        if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &handle) == ESP_OK) {
+            size_t len = storedLen;
+            if (nvs_get_str(handle, NVS_ENV_SIG_KEY, outStored, &len) == ESP_OK) {
+                match = (strcmp(outStored, outExpected) == 0);
+            }
+            nvs_close(handle);
+        }
+        if (match) return false;
+
+        if (allowFullBondPurge) {
+            outPurgedBonds = NimBLEDevice::getNumBonds();
+            if (outPurgedBonds > 0) {
+                NimBLEDevice::deleteAllBonds();
+            }
+        } else {
+            outPurgedBonds = deleteManagedBonds();
+        }
+        clearAllPeerNamesInNvs();
+        return true;
     }
 } // namespace
 
@@ -840,7 +890,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
                  (unsigned)(endInfo.getConnTimeout() * 10));
         }
 
-// 5. Disconnect and fail if no characteristics were subscribed
+        // 5. Disconnect and fail if no characteristics were subscribed
         if (subscribedCount == 0) {
             clearDeferredConnParams();
             NimBLEAddress peerAddr = pClient->getPeerAddress();
@@ -1187,7 +1237,27 @@ void BleKbdHost::begin(const char* hostName, bool initBleStack) {
         NimBLEDevice::setSecurityInitKey(BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID);
         NimBLEDevice::setSecurityRespKey(BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID);
     }
-    impl_->logf("[BLE] Host Security : initStack=%d, IO=%s, Bond=1, MITM=%d, SC=1, SavedBonds=%d",
+
+    char storedSig[64];
+    char expectedSig[64];
+    int purgedBonds = 0;
+    if (ensureNvsEnvCompatible(initBleStack,
+                               storedSig, sizeof(storedSig),
+                               expectedSig, sizeof(expectedSig),
+                               purgedBonds)) {
+        ESP_LOGI(TAG, "NVS ledger initialized/reset: \"%s\" -> \"%s\" (purged %d bonds)",
+                 storedSig[0] ? storedSig : "(none)", expectedSig, purgedBonds);
+        impl_->logf("[NVS] Initialized/reset ledger: \"%s\" -> \"%s\" (purged %d bonds)",
+                    storedSig[0] ? storedSig : "(none)", expectedSig, purgedBonds);
+    } else {
+        int managedNow = countManagedBonds();
+        ESP_LOGI(TAG, "NVS ledger reused (sig=\"%s\", managedBonds=%d)",
+                 expectedSig, managedNow);
+        impl_->logf("[NVS] Reused existing ledger (sig=\"%s\", managedBonds=%d)",
+                    expectedSig, managedNow);
+    }
+    
+    impl_->logf("[BLE] Host Security : initStack=%d, IO=%s, Bond=1, MITM=%d, SC=1, SavedBonds=%d (Total=%d)",
                 initBleStack ? 1 : 0,
                 usePasscode ? "DisplayOnly" : "NoInputNoOutput",
                 usePasscode ? 1 : 0,

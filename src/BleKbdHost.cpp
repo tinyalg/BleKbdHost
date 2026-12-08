@@ -62,12 +62,15 @@ namespace {
         return false;
     }
 
-    // Strip colons to fit within NVS 15-char key limit (12 chars)
+    // Strip colons and normalize hex to lowercase to fit within NVS 15-char key limit (12 chars)
     void makeNvsKey(const NimBLEAddress& addr, char outKey[13]) {
         std::string s = addr.toString();
         int j = 0;
         for (char c : s) {
             if (c != ':' && j < 12) {
+                if (c >= 'A' && c <= 'F') {
+                    c = static_cast<char>(c - 'A' + 'a');
+                }
                 outKey[j++] = c;
             }
         }

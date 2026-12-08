@@ -14,10 +14,10 @@ All pairing and connection methods are **non-blocking**. They signal the backgro
 | --- | --- |
 | `void setPasscodePairing(bool enable)` | Enables (`true`) or disables (`false`, default) 6-digit Passkey Entry (MITM) pairing. **Call before `begin()`** when `initBleStack = true`. Keyboards without key-entry capability (`NoInputNoOutput`) automatically fall back to `Just Works`. |
 | `bool getPasscodePairing() const` | Returns `true` if 6-digit passcode pairing mode is enabled. |
-| `void begin(const char* hostName = "ESP32-BleHost", bool initBleStack = true)` | Starts the background BLE host task. Enters `WaitingReconnect` if bonds exist, otherwise `Idle`. Set `initBleStack = false` if your app already initialized NVS, `NimBLEDevice`, and security settings. |
+| `void begin(const char* hostName = "ESP32-BleHost", bool initBleStack = true)` | Verifies NVS environment compatibility (purging stale bonds on framework/IDF mismatch) and starts the background BLE host task. Enters `WaitingReconnect` if managed keyboard bonds exist, otherwise `Idle`. Set `initBleStack = false` if your app already initialized NVS, `NimBLEDevice`, and security settings. |
 | `void startPairing(uint32_t timeoutMs = 30000)` | Aborts any active connection or setup, disconnects, and scans for new BLE HID keyboards (`0x1812`) for `timeoutMs` milliseconds. |
 | `void cancelPairing()` | Cancels an active `PairingScan` or aborts an in-progress `Connecting` attempt (including an active 6-digit passcode wait), then returns to `WaitingReconnect` (if bonds exist) or `Idle`. |
-| `void requestUnpair()` | Disconnects (or aborts `Connecting`), deletes all saved NimBLE bonds and cached NVS device names, and transitions to `Idle`. |
+| `void requestUnpair()` | Disconnects (or aborts `Connecting`), deletes only keyboard bonds and NVS ledger entries managed by `BleKbdHost` (preserving unrelated NimBLE bonds when `initBleStack = false`), and transitions to `Idle`. |
 | `bool hasSavedBond() const` | Returns `true` if flash storage contains at least one paired keyboard bond. Call after `begin()`. (On ESP-IDF, enable `CONFIG_BT_NIMBLE_NVS_PERSIST=y` in `sdkconfig` so bonds persist across reboots.) |
 | `int getPairedCount() const` | Returns the total number of stored paired keyboards (`0` if called before `begin()`). |
 | `bool getPairedDevice(int index, PairedDevice& outDevice) const` | Populates `outDevice` with the MAC address, cached NVS device name, and active connection status for bond `index` (`0` to `getPairedCount() - 1`). Returns `false` if called before `begin()` or if `index` is out of range. |
@@ -147,7 +147,7 @@ JIS keyboards print Hiragana legends on standard keys, but hardware keyboards **
 
 ## Debug logging
 
-Internal logs are disabled by default so they never interfere with user serial protocols and skip debug-only GATT descriptor reads during connection setup.
+Detailed BLE/SMP/HOGP diagnostic logs are disabled by default so they never interfere with Arduino serial protocols and skip debug-only GATT descriptor reads during connection setup. On ESP-IDF, `begin()` emits a single `ESP_LOGI` line under tag `"BleKbdHost"` reporting NVS ledger initialization or reuse.
 
 You can enable detailed BLE/SMP/HOGP logs in two ways:
 

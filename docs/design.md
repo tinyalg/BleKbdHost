@@ -15,7 +15,7 @@ flowchart TB
     subgraph Host["BleKbdHost (FreeRTOS Worker Task)"]
         SM["5-State Controller,<br>Scan & ConnParams Policy"]
         HOGP["HOGP Setup, Report Map Parser<br>& HID Key Decoder"]
-        NVS["NVS Device<br>Name Cache"]
+        NVS["NVS Bond Ledger,<br>Name Cache & Env Sig"]
     end
 
     subgraph Stack["NimBLE C++ Stack (NimBLE-Arduino / esp-nimble-cpp)"]
@@ -37,12 +37,16 @@ flowchart TB
 | Layer | Protocol / mechanism | What it handles |
 | --- | --- | --- |
 | **Your application** | Arduino `loop()` / ESP-IDF task | Polls `pollStateChange()`, `pollPasscode()`, and `pollEvent()`, drives LEDs/displays, and triggers `startPairing()`, `cancelPairing()`, or `requestUnpair()` from your UI. |
-| **`BleKbdHost`** | FreeRTOS task + Queue + NVS | Manages the 5-state lifecycle, scan duty cycles, slave-latency deferral during setup, RPA address matching, HOGP initialization order, Report Map Consumer bitmap parsing, US/JIS/numpad decoding, and NVS device name caching. |
+| **`BleKbdHost`** | FreeRTOS task + Queue + NVS | Manages the 5-state lifecycle, scan duty cycles, slave-latency deferral during setup, RPA address matching, HOGP initialization order, Report Map Consumer bitmap parsing, US/JIS/numpad decoding, and NVS keyboard bond ledger / name caching. |
 | **`NimBLE-Arduino` / `esp-nimble-cpp`** | GAP, SMP, GATT | Performs radio scanning, link establishment, `Just Works` or 6-digit `Passkey Entry` (MITM) encryption and flash bond storage, GATT service discovery, and notification callbacks. |
 
 ### Source layout (`src/` vs `src/internal/`)
 
-`src/BleKbdHost.h` is the single public header exposed to applications, using the Pimpl idiom (`struct Impl`) so NimBLE and FreeRTOS headers never leak into user code. Internally, `src/BleKbdHost.cpp` manages the NimBLE task, SMP callbacks, GATT setup, and NVS cache, while NimBLE-independent HID Report Map parsing, keymap tables, and diagnostic label helpers live under `src/internal/`.
+`src/BleKbdHost.h` is the single public header exposed to applications, using the Pimpl idiom (`struct Impl`) so NimBLE and FreeRTOS headers never leak into user code. 
+
+Internally, `src/BleKbdHost.cpp` manages the NimBLE task, SMP callbacks, GATT setup, and the NVS bond ledger, while NimBLE-independent HID Report Map parsing, keymap tables, and diagnostic label helpers live under `src/internal/`.
+
+
 
 ---
 
@@ -129,3 +133,21 @@ Embedded boards lack a built-in OS Bluetooth settings screen, and their availabl
 - **Transition-driven status and passcode hooks (`pollStateChange()` / `pollPasscode()`):** Displays, LEDs, and serial prompts update only when the state changes or when a keyboard requests a 6-digit passcode, rather than polling strings on every loop iteration.
 - **Provision once, run standalone:** Because bonds (including MITM-authenticated LTKs) and device names persist in flash/NVS, non-touch boards (such as `ScreenWithoutTouch`) can pair over USB Serial during initial setup, then reconnect automatically without re-entering passcodes or sacrificing physical buttons to a pairing menu.
 - **Host-side keypad and key-release handling:** Standard HID keyboards transmit fixed usage codes for keypad keys regardless of lock state and omit ASCII information on key release. `BleKbdHost` maintains `NumLock` state on the host (enabled by default, toggled by `0x53` or `setNumLock()`) and clears `ev.ascii = 0` on opt-in key-up events (`setKeyReleaseEvents(true)`), so simple text loops checking `ev.ascii != 0` work out of the box without duplicate characters.
+
+### Scoped NVS bond ledger and cross-framework compatibility
+
+NimBLE stores all BLE security records in a single chip-wide NVS namespace (`nimble_bond`) as raw binary `ble_store_value_sec` structs. That design creates two subtle hazards for an embeddable library: calling `deleteAllBonds()` in shared-stack mode (`begin(hostName, false)`) would wipe unrelated application bonds, and flashing across Arduino and ESP-IDF without `erase-flash` can leave behind binary-incompatible bond blobs that cause reconnected keyboards to stay silent.
+
+`BleKbdHost` addresses both in its own `"blekbdhost"` NVS namespace:
+
+- **Managed keyboard ledger (shared-stack isolation):** Every paired keyboard is recorded under its 12-character hex MAC key (storing its cached name, or `""` for nameless devices, across both connection and resolved identity addresses). `hasSavedBond()`, `getPairedCount()`, `getPairedDevice()`, `WaitingReconnect` filtering, and `requestUnpair()` operate strictly on NimBLE bonds present in this ledger—leaving unrelated peripherals or central bonds untouched when sharing the BLE stack.
+- **Environment fingerprint (`_env_sig`):** Because NimBLE persists `ble_store_value_sec` without schema versioning, `begin()` validates a compact signature string (`BkH1|<FW>|<IDF_VER>|<SEC_SIZE>`, e.g., `BkH1|IDF|v5.5.6|88`) before starting the worker task:
+
+| Field | Example | Why it is included |
+| --- | --- | --- |
+| **Schema tag** | `BkH1` | Avoids wiping user bonds on normal application rebuilds or library patch updates; incremented manually only if `BleKbdHost`'s own NVS layout changes. |
+| **Framework** | `ARD` / `IDF` | Distinguishes **NimBLE-Arduino** vs. **esp-nimble-cpp** wrapper lineages and build macros even when underlying IDF versions overlap. |
+| **ESP-IDF version** | `v5.5.6` | Catches cross-generation struct or SMP changes even when byte size happens to match (for example, `sizeof(ble_store_value_sec)` is `88` on both IDF v4.4 and v5.5). |
+| **Security struct size** | `88` | Catches `sdkconfig` / Kconfig changes that add or remove `ble_store_value_sec` fields within the exact same ESP-IDF version. |
+
+When `_env_sig` mismatches (or is absent on first boot), `BleKbdHost` automatically purges stale bonds—clearing all NimBLE bonds when `initBleStack == true`, or only ledger-managed keyboard bonds when `initBleStack == false`—rewrites the new signature, and starts cleanly in `State::Idle`.

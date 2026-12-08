@@ -1,4 +1,4 @@
-version: "0.5.0"
+version: "0.5.1"
 description: "Connect external BLE HID keyboards to ESP32. Non-blocking BLE Central/Host library for ESP-IDF and Arduino."
 url: "https://blekbdhost.tinyalg.com"
 repository: "https://github.com/tinyalg/BleKbdHost.git"
@@ -31,3 +31,4 @@ files:
 
 examples:
   - path: idf_examples/idf_quickstart
+  - path: idf_examples/idf_shared_stack

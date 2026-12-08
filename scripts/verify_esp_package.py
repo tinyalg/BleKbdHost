@@ -38,6 +38,14 @@ REQUIRED_EX_FILES = {
     "idf_quickstart/main/CMakeLists.txt",
     "idf_quickstart/main/idf_component.yml",
     "idf_quickstart/main/main.cpp",
+    "idf_shared_stack/CMakeLists.txt",
+    "idf_shared_stack/README.md",
+    "idf_shared_stack/sdkconfig.defaults",
+    "idf_shared_stack/main/CMakeLists.txt",
+    "idf_shared_stack/main/app_gatt_server.cpp",
+    "idf_shared_stack/main/app_gatt_server.h",
+    "idf_shared_stack/main/idf_component.yml",
+    "idf_shared_stack/main/main.cpp",
 }
 
 

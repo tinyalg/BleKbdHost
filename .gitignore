@@ -7,3 +7,4 @@ Thumbs.db
 site/
 BleKbdHost-*.tar.gz
 dist/
+build/

@@ -8,7 +8,7 @@ Before integrating `BleKbdHost` into your own project, test your Bluetooth keybo
 - **Hardware:** ESP32-based board (ESP32, ESP32-S3, ESP32-C3, ESP32-C6, or ESP32-H2)
 - **Framework & Dependencies:**
   - **Arduino (PlatformIO / Arduino IDE):** Arduino core for ESP32 with `h2zero/NimBLE-Arduino` **v2.5.2 or later** (and `M5Unified` v0.2.29 or later on M5Stack boards)
-  - **ESP-IDF (native):** ESP-IDF **v5.0 or later** with `h2zero/esp-nimble-cpp` **v2.5.2 or later** (resolved automatically via the ESP Component Registry)
+  - **ESP-IDF:** ESP-IDF **v5.0 or later** with `h2zero/esp-nimble-cpp` **v2.5.2 or later** (resolved automatically via the ESP Component Registry)
 
 > **Using native ESP-IDF?** Jump directly to [Using with ESP-IDF](#using-with-esp-idf) for ESP Component Registry commands, required `sdkconfig` settings, and an `app_main()` template.
 
@@ -18,26 +18,26 @@ Before integrating `BleKbdHost` into your own project, test your Bluetooth keybo
 
 ### 1. Flash `QuickStart`
 
-#### Using PlatformIO (no project setup required)
-
-Clone the repository and flash the preconfigured `quickstart` environment directly:
-
-```bash
-git clone https://github.com/tinyalg/BleKbdHost.git
-cd BleKbdHost
-pio run -e quickstart -t upload -t monitor
-```
-
-> **M5Stack / M5StickC users:** Replace `quickstart` with the environment for your board so `M5Unified` initializes power management and mutes speaker noise:
-> - **M5StickC / Plus:** `m5stickc_quickstart`
-> - **M5Stack Basic / Gray / Fire:** `m5core_quickstart`
-> - **M5Stack Core2:** `m5core2_quickstart`
-
 #### Using Arduino IDE
 
 1. Install **esp32** by Espressif Systems in **Tools → Board → Boards Manager**.
 2. Install **BleKbdHost** in **Tools → Manage Libraries** (install dependencies such as **NimBLE-Arduino** v2.5.2 or later when prompted, and **M5Unified** if using an M5Stack board).
 3. Open **File → Examples → BleKbdHost → QuickStart**, upload it to your board, and open the Serial Monitor at **`115200` bps**.
+
+#### Using PlatformIO (VS Code extension)
+
+1. Open **PlatformIO Home** in VS Code, click **+ New Project**, select your ESP32 **Board** with **Framework** set to `Arduino` in the **Project Wizard**, and click **Finish**.
+2. Open `platformio.ini` and add `monitor_speed` and `lib_deps`:
+
+    ```ini
+    monitor_speed = 115200
+    lib_deps =
+        h2zero/NimBLE-Arduino@^2.5.2
+        tinyalg/BleKbdHost
+    ```
+
+3. Open `src/main.cpp` and replace its contents with `QuickStart.ino`—copied either from the [**Examples** tab on the PlatformIO Registry](https://registry.platformio.org/libraries/tinyalg/BleKbdHost/examples) or from the [`QuickStart` sketch below](#quickstart-sketch-examplesquickstartquickstartino).
+4. Click **PlatformIO: Build** → **Upload** → **Serial Monitor** on the VS Code status bar.
 
 ### 2. Run the 3-point check
 
@@ -53,6 +53,11 @@ pio run -e quickstart -t upload -t monitor
 ### `QuickStart` sketch (`examples/QuickStart/QuickStart.ino`)
 
 ```cpp
+// Uncomment the next line on M5Stack Core2 in Arduino IDE to initialize power management:
+// #define USE_M5UNIFIED
+#ifdef USE_M5UNIFIED
+#include <M5Unified.h>
+#endif
 #include <Arduino.h>
 #include "BleKbdHost.h"
 
@@ -116,6 +121,17 @@ void printState(BleKbdHost::State state) {
 }
 
 void setup() {
+#ifdef USE_M5UNIFIED
+    // Initialize power management (mutes speaker noise on Core2) and show banner
+    auto cfg = M5.config();
+    M5.begin(cfg);
+    M5.Display.setTextSize(2);
+    M5.Display.println("BleKbdHost");
+    M5.Display.println("QuickStart\n");
+    M5.Display.println("Open Serial Monitor");
+    M5.Display.println("(115200 bps)");
+#endif
+
     Serial.begin(115200);
     delay(200);
     Serial.println("\n=== BleKbdHost QuickStart ===");
@@ -178,7 +194,7 @@ void loop() {
     }
 
     delay(10);
-}
+}   
 ```
 
 ---
@@ -362,7 +378,7 @@ keyboard.begin("MyCustomApp", false);
 
 ## Using with ESP-IDF
 
-`BleKbdHost` compiles natively on **ESP-IDF v5.0+** (using `h2zero/esp-nimble-cpp`) with the exact same C++ API as Arduino.
+`BleKbdHost` compiles on **ESP-IDF v5.0+** (using `h2zero/esp-nimble-cpp`) with the exact same C++ API as Arduino.
 
 ### 1. Try the ESP-IDF `idf_quickstart` example
 
@@ -460,13 +476,14 @@ extern "C" void app_main(void) {
 
 ## Included examples
 
-The repository provides five Arduino sketches in `examples/` and a native ESP-IDF project in `idf_examples/` (all with 6-digit passcode pairing enabled out of the box):
+The repository provides six Arduino sketches in `examples/` and an ESP-IDF project in `idf_examples/` (all with 6-digit passcode pairing enabled out of the box):
 
 - **`examples/QuickStart`:** Minimal serial monitor sketch for any ESP32 board with no display dependencies.
 - **`examples/ScreenWithoutTouch`:** Standalone display sketch for non-touch M5Stack boards (such as M5StickC Plus and M5Stack Basic)—pair in advance over USB Serial, then unplug the cable and type onto the screen with a color connection badge.
 - **`examples/M5Core2_Basic`:** Touchscreen UI demonstration for M5Stack Core2 with connection state and passcode badges, pairing and unpairing controls, a saved device list from NVS, and a live text input area.
 - **`examples/M5Core2_KeyInspector`:** Diagnostic utility for M5Stack Core2 that logs BLE/HOGP setup details and raw HID packets alongside decoded `KeyEvent` fields, with runtime `US`/`JIS` switching and a `NumLock` indicator.
 - **`examples/KeyReleaseEvents`:** Serial monitor sketch demonstrating opt-in key-up (`ev.pressed == false`) events and held-key tracking.
-- **`idf_examples/idf_quickstart` (ESP-IDF):** Native ESP-IDF console counterpart to `QuickStart` with identical `'p'` / `'u'` commands and 6-digit passcode prompts.
+- **`examples/M5_TypingBench`:** Smooth 60 fps horizontal-scrolling typing benchmark for `M5Unified` displays (`320x240` or larger) measuring WPM, key-hold duration, N-key rollover, and live `US`/`JIS` symbol accuracy.
+- **`idf_examples/idf_quickstart`:** ESP-IDF console counterpart to `QuickStart` with identical `'p'` / `'u'` commands and 6-digit passcode prompts.
 
 See [Examples](examples.md) for setup details, screen layouts, and controls.

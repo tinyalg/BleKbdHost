@@ -1,12 +1,13 @@
 # Examples
 
-The `examples/` directory contains five sample applications. All five examples enable `setPasscodePairing(true)` out of the box—displaying a 6-digit PIN prompt when pairing keyboards that require Passkey Entry (such as Logicool / Logitech models) while automatically using `Just Works` for keyboards without PIN entry:
+The `examples/` directory contains six sample applications. All five examples enable `setPasscodePairing(true)` out of the box—displaying a 6-digit PIN prompt when pairing keyboards that require Passkey Entry (such as Logicool / Logitech models) while automatically using `Just Works` for keyboards without PIN entry:
 
 1. **`QuickStart`:** Minimal serial output sketch for any ESP32 board with no display dependencies.
 2. **`ScreenWithoutTouch`:** Standalone display sketch for non-touch M5Stack boards (such as M5StickC Plus and M5Stack Basic)—pair in advance over USB Serial, then unplug the cable and type directly onto the screen.
 3. **`M5Core2_Basic`:** Practical touchscreen UI template for **M5Stack Core2** showing non-blocking pairing, on-screen 6-digit passcode prompts, an NVS saved keyboard list, and live text typing.
 4. **`M5Core2_KeyInspector`:** Hardware diagnostic and keymap verification tool for **M5Stack Core2** with live HID Usage inspection, runtime US/JIS and `NumLock` status, BLE/HOGP diagnostic logging, raw packet dumps, and unmapped key tracking.
 5. **`KeyReleaseEvents`:** Serial example for any ESP32 board demonstrating opt-in key-up (`pressed == false`) events and N-key rollover tracking for games, controllers, and emulators.
+6. **`M5_TypingBench`:** Smooth 60 fps horizontal-scrolling typing benchmark for `M5Unified` displays (`320x240` or larger, such as M5Stack Basic, Core2, CoreS3, and Tab5) measuring WPM, key-hold duration, N-key rollover, and live `US`/`JIS` symbol accuracy.
 
 > **Native ESP-IDF users:** A standalone ESP-IDF counterpart to `QuickStart` is provided in [`idf_examples/idf_quickstart`](#esp-idf-idf_quickstart).
 
@@ -14,63 +15,38 @@ The `examples/` directory contains five sample applications. All five examples e
 
 ## Build and flash the examples
 
-### Arduino IDE (no cloning or file copying required)
+### Arduino IDE
 
 1. Install **BleKbdHost** (and its dependency **NimBLE-Arduino** v2.5.2 or later) from **Tools → Manage Libraries** (also install **M5Unified** if using an M5Stack board).
-2. Open any sample directly from **File → Examples → BleKbdHost** (`QuickStart`, `ScreenWithoutTouch`, `M5Core2_Basic`, `M5Core2_KeyInspector`, or `KeyReleaseEvents`).
+2. Open any sample directly from **File → Examples → BleKbdHost** (`QuickStart`, `ScreenWithoutTouch`, `M5Core2_Basic`, `M5Core2_KeyInspector`, `KeyReleaseEvents`, or `M5_TypingBench`).
 3. Select your ESP32 board and port, then upload the sketch.
 
-### PlatformIO—Option 1: Clone the repository
+### PlatformIO (VS Code extension)
 
-Clone the repository and flash the preconfigured environment matching your example and board from the table below:
+1. Open **PlatformIO Home** in VS Code, click **+ New Project**, select your ESP32 **Board** (such as `Espressif ESP32 Dev Module` or `M5Stack Core2`) with **Framework** set to `Arduino` in the **Project Wizard**, and click **Finish**.
+2. Open `platformio.ini` and add `monitor_speed` and `lib_deps` for your target example:
 
-```bash
-git clone https://github.com/tinyalg/BleKbdHost.git
-cd BleKbdHost
-pio run -e <env> -t upload -t monitor
-```
+    - For `QuickStart` and `KeyReleaseEvents` on a generic ESP32 board:
 
-| Example | Generic ESP32 | M5StickC / Plus | M5Stack Basic / Gray / Fire | M5Stack Core2 |
-| --- | --- | --- | --- | --- |
-| **1. `QuickStart`** | `quickstart` | `m5stickc_quickstart` | `m5core_quickstart` | `m5core2_quickstart` |
-| **2. `ScreenWithoutTouch`** | — | `m5stickc_screen_without_touch` | `m5core_screen_without_touch` | — |
-| **3. `M5Core2_Basic`** | — | — | — | `m5core2_basic` |
-| **4. `M5Core2_KeyInspector`** | — | — | — | `m5core2_inspector` |
-| **5. `KeyReleaseEvents`** | `key_release_events` | — | — | `m5core2_key_release_events` |
+        ```ini
+        monitor_speed = 115200
+        lib_deps =
+            h2zero/NimBLE-Arduino@^2.5.2
+            tinyalg/BleKbdHost
+        ```
 
-> **Why use `m5...` environments for serial-only sketches?** Environments prefixed with `m5stickc_`, `m5core_`, and `m5core2_` enable `M5Unified` (`-DUSE_M5UNIFIED`) to initialize power management (such as muting speaker noise on Core2 and powering the LCD on StickC).
+    - For `ScreenWithoutTouch`, `M5Core2_Basic`, `M5Core2_KeyInspector`, and `M5_TypingBench` on M5Stack boards:
 
+        ```ini
+        monitor_speed = 115200
+        lib_deps =
+            m5stack/M5Unified@^0.2.29
+            h2zero/NimBLE-Arduino@^2.5.2
+            tinyalg/BleKbdHost
+        ```
 
-### PlatformIO—Option 2: Copy into your own PlatformIO project
-
-To try an example inside a separate PlatformIO project, add the required libraries to `lib_deps` in your `platformio.ini` and copy the `.ino` sketch from the [GitHub `examples/` directory](https://github.com/tinyalg/BleKbdHost/tree/main/examples) (or `.pio/libdeps/<env>/BleKbdHost/examples/` after building once) into your project as `src/main.cpp`.
-
-For `QuickStart` and `KeyReleaseEvents` on a generic ESP32 board:
-
-```ini
-[env:esp32dev]
-platform = espressif32
-board = esp32dev
-framework = arduino
-monitor_speed = 115200
-lib_deps =
-    h2zero/NimBLE-Arduino@^2.5.2
-    tinyalg/BleKbdHost
-```
-
-For `ScreenWithoutTouch`, `M5Core2_Basic`, and `M5Core2_KeyInspector` on M5Stack boards (adjust `board` for your target device, such as `m5stick-c`, `m5stack-core-esp32`, or `m5stack-core2`):
-
-```ini
-[env:m5stack-core2]
-platform = espressif32
-board = m5stack-core2
-framework = arduino
-monitor_speed = 115200
-lib_deps =
-    m5stack/M5Unified@^0.2.29
-    h2zero/NimBLE-Arduino@^2.5.2
-    tinyalg/BleKbdHost
-```
+3. Open `src/main.cpp` and replace its contents with the `.ino` sketch copied from the [**Examples** tab on the PlatformIO Registry](https://registry.platformio.org/libraries/tinyalg/BleKbdHost/examples) (or from the [GitHub `examples/` directory](https://github.com/tinyalg/BleKbdHost/tree/main/examples)).
+4. Click **PlatformIO: Build** → **Upload** → **Serial Monitor** on the VS Code status bar.
 
 ---
 
@@ -249,6 +225,22 @@ Commands: [p] Pair/Cancel  [u] Unpair  [r] Toggle Release  [l] US/JIS
 [DOWN] consumer=0x00EA special=VolumeDown(47) ascii=0x00 (none)  | Held: [Consumer:0x00EA]
 [UP  ] consumer=0x00EA special=VolumeDown(47) ascii=0x00 (none)  | Held: (none)
 ```
+
+---
+
+## 6. `M5_TypingBench`
+
+Source: `examples/M5_TypingBench/M5_TypingBench.ino`
+
+An interactive typing benchmark for `M5Unified` boards with a `320x240` or larger screen (supporting physical `BtnA`/`BtnB`/`BtnC` buttons on M5Stack Basic/Fire as well as touch controls on Core2, CoreS3, and Tab5). While the other examples focus on functional integration and diagnostics, `M5_TypingBench` lets you evaluate how `BleKbdHost` performs under sustained, high-speed typing alongside continuous display animation.
+
+### What this example verifies
+
+- **Non-blocking coexistence with 60 fps SPI rendering:** Animates an eased horizontal-scrolling text lane using an offscreen `M5Canvas` sprite while draining `pollEvent()` in the same `loop()`, confirming that BLE HID reception and SPI display transfers don't stall each other.
+- **Key-release accuracy and N-key rollover (`setKeyReleaseEvents(true)`):** Measures per-key hold duration in milliseconds (key-down to key-up) and counts overlapping keystrokes (`Rollover`) during fast typing to verify that notifications aren't dropped or coalesced.
+- **Live `Layout::US` / `Layout::JIS` symbol accuracy:** Includes C++ and symbol-heavy benchmark prompts—automatically flagging likely layout mismatches when shifted symbol keys differ between US and JIS keyboards.
+- **Callback-free `loop()` integration and standby power saving:** Handles BLE state transitions (including automatic backlight sleep in `WaitingReconnect` and instant wake on `Connecting`), 6-digit passcode prompts, button/touch input, and frame rendering sequentially inside `loop()` without asynchronous UI callbacks.
+
 
 ---
 

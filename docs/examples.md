@@ -7,7 +7,7 @@ The `examples/` directory contains six sample applications. All five examples en
 3. **`M5Core2_Basic`:** Practical touchscreen UI template for **M5Stack Core2** showing non-blocking pairing, on-screen 6-digit passcode prompts, an NVS saved keyboard list, and live text typing.
 4. **`M5Core2_KeyInspector`:** Hardware diagnostic and keymap verification tool for **M5Stack Core2** with live HID Usage inspection, runtime US/JIS and `NumLock` status, BLE/HOGP diagnostic logging, raw packet dumps, and unmapped key tracking.
 5. **`KeyReleaseEvents`:** Serial example for any ESP32 board demonstrating opt-in key-up (`pressed == false`) events and N-key rollover tracking for games, controllers, and emulators.
-6. **`M5_TypingBench`:** Smooth 60 fps horizontal-scrolling typing benchmark for `M5Unified` displays (`320x240` or larger, such as M5Stack Basic, Core2, CoreS3, and Tab5) measuring WPM, key-hold duration, N-key rollover, and live `US`/`JIS` symbol accuracy.
+6. **`M5_TypingBench`:** Smooth 60 fps horizontal-scrolling typing benchmark for `M5Unified` displays (`320x240` or larger, such as M5Stack Gray and Core2 For AWS) measuring WPM, key-hold duration, N-key rollover, and live `US`/`JIS` symbol accuracy.
 
 > **Native ESP-IDF users:** A standalone ESP-IDF counterpart to `QuickStart` is provided in [`idf_examples/idf_quickstart`](#esp-idf-idf_quickstart).
 
@@ -232,7 +232,7 @@ Commands: [p] Pair/Cancel  [u] Unpair  [r] Toggle Release  [l] US/JIS
 
 Source: `examples/M5_TypingBench/M5_TypingBench.ino`
 
-An interactive typing benchmark for `M5Unified` boards with a `320x240` or larger screen (supporting physical `BtnA`/`BtnB`/`BtnC` buttons on M5Stack Basic/Fire as well as touch controls on Core2, CoreS3, and Tab5). While the other examples focus on functional integration and diagnostics, `M5_TypingBench` lets you evaluate how `BleKbdHost` performs under sustained, high-speed typing alongside continuous display animation.
+An interactive typing benchmark for `M5Unified` boards with a `320x240` or larger screen (supporting physical `BtnA`/`BtnB`/`BtnC` buttons on M5Stack Gray as well as touch controls on Core2 For AWS). While the other examples focus on functional integration and diagnostics, `M5_TypingBench` lets you evaluate how `BleKbdHost` performs under sustained, high-speed typing alongside continuous display animation.
 
 ### What this example verifies
 

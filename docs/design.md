@@ -36,7 +36,7 @@ flowchart TB
 
 | Layer | Protocol / mechanism | What it handles |
 | --- | --- | --- |
-| **Your application** | Arduino `loop()` / ESP-IDF task | Polls `pollStateChange()`, `pollPasscode()`, and `pollEvent()`, drives LEDs/displays, and triggers `startPairing()`, `cancelPairing()`, or `requestUnpair()` from your UI. |
+| **Your application** | Single loop / task (Arduino `loop()` or one ESP-IDF task) | Polls `pollStateChange()`, `pollPasscode()`, and `pollEvent()`, drives LEDs/displays, and triggers `startPairing()`, `cancelPairing()`, or `requestUnpair()` from your UI. |
 | **`BleKbdHost`** | FreeRTOS task + Queue + NVS | Manages the 5-state lifecycle, scan duty cycles, slave-latency deferral during setup, RPA address matching, HOGP initialization order, Report Map Consumer bitmap parsing, US/JIS/numpad decoding, and NVS keyboard bond ledger / name caching. |
 | **`NimBLE-Arduino` / `esp-nimble-cpp`** | GAP, SMP, GATT | Performs radio scanning, link establishment, `Just Works` or 6-digit `Passkey Entry` (MITM) encryption and flash bond storage, GATT service discovery, and notification callbacks. |
 

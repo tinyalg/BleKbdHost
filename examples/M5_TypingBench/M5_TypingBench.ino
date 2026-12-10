@@ -512,7 +512,7 @@ void handleButtonsAndTouch(uint32_t nowMs) {
     if (M5.BtnB.wasReleased()) actionNextOrReset();
     if (M5.BtnC.wasReleased()) actionToggleLayout();
 
-    // 5. On-screen button touch (Core2 LCD, CoreS3, Tab5, etc.)
+    // 5. On-screen button touch (Core2 For AWS, etc.)
     if (!M5.Touch.isEnabled()) return;
 
     static int      touchBtnDown     = -1;

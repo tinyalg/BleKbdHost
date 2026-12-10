@@ -25,7 +25,7 @@ idf.py flash monitor
 Clone into a lowercase `blekbdhost` directory so ESP-IDF resolves the local `override_path` component name:
 
 ```bash
-git clone [https://github.com/tinyalg/BleKbdHost.git](https://github.com/tinyalg/BleKbdHost.git) blekbdhost
+git clone https://github.com/tinyalg/BleKbdHost.git blekbdhost
 cd blekbdhost/idf_examples/idf_shared_stack
 idf.py set-target esp32s3   # or esp32, esp32c3, esp32c6, esp32h2
 idf.py flash monitor

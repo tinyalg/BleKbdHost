@@ -54,7 +54,7 @@ while (keyboard.pollEvent(ev)) {
 
 ## Key features
 
-- **Commercial keyboard pairing (`Just Works` & 6-digit Passcode)**<br>Implements BLE HOGP Central security with both `Just Works` and opt-in 6-digit `Passkey Entry` (MITM) pairing (`setPasscodePairing(true)`), automatically falling back when pairing with `NoInputNoOutput` keyboards.
+- **Keyboard pairing (`Just Works` & 6-digit Passcode)**<br>Implements BLE HOGP Central security with both `Just Works` and opt-in 6-digit `Passkey Entry` (MITM) pairing (`setPasscodePairing(true)`), automatically falling back when pairing with `NoInputNoOutput` keyboards.
 
 - **Automatic reconnection & NVS persistence**<br>Remembers paired keyboards and their names across reboots, reconnecting quickly from keyboard sleep while keeping standby power low.
 
@@ -105,7 +105,7 @@ Before adding `BleKbdHost` to your own project, flash **`QuickStart`** (availabl
 
 - **[Examples](examples.md)** 
 
-    `QuickStart`, `ScreenWithoutTouch`, `M5Core2_Basic`, `M5Core2_KeyInspector`, `KeyReleaseEvents`, and ESP-IDF `idf_quickstart`.
+    `QuickStart`, `ScreenWithoutTouch`, `M5Core2_Basic`, `M5Core2_KeyInspector`, `KeyReleaseEvents`, `M5_TypingBench`, and ESP-IDF `idf_quickstart`.
 
 - **[API reference](api.md)** 
 

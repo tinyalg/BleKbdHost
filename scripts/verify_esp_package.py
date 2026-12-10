@@ -34,6 +34,7 @@ ALLOWED_SRC_EXTS = {".h", ".hpp", ".c", ".cpp", ".ipp", ".tpp"}
 
 REQUIRED_EX_FILES = {
     "idf_quickstart/CMakeLists.txt",
+    "idf_quickstart/README.md",
     "idf_quickstart/sdkconfig.defaults",
     "idf_quickstart/main/CMakeLists.txt",
     "idf_quickstart/main/idf_component.yml",

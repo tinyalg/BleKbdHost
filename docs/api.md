@@ -4,7 +4,7 @@ Header file: `#include "BleKbdHost.h"`
 
 ## Class `BleKbdHost`
 
-Instances of `BleKbdHost` are non-copyable. Internally, `begin()` spawns a FreeRTOS worker task (`6144`-byte stack, priority `1`) and an event queue holding up to `32` `KeyEvent` items.
+Instances of `BleKbdHost` are non-copyable. Internally, `begin()` spawns a FreeRTOS worker task (`6144`-byte stack, priority `1`) and an event queue holding up to `32` `KeyEvent` items. Call public methods from a single application loop or task (such as Arduino `loop()` or one dedicated ESP-IDF task) so all keyboard input and state polling stay in one place.
 
 ### Initialization, pairing, and connection control
 
@@ -49,7 +49,7 @@ All pairing and connection methods are **non-blocking**. They signal the backgro
 | `void setNumLock(bool enable)` | Sets the host-side `NumLock` state (`true` by default). Pressing physical `NumLock` (`0x53`) on a keyboard also toggles this state automatically. |
 | `bool getNumLock() const` | Returns `true` when keypad keys (`0x59`–`0x63`) decode to digits and `.`, or `false` when they decode to navigation/editing `SpecialKey` values. |
 | `void setRawReportCallback(RawReportCallback cb)` | Registers `void (*)(uint16_t handle, const uint8_t* data, size_t len)` invoked on every incoming BLE HID notification before decoding. Pass `nullptr` to disable. Keep handlers brief because they run in the NimBLE notification task context. |
-| `void setDebugLogCallback(DebugLogCallback cb)` | Registers `void (*)(const char* message)` to receive formatted BLE/SMP/HOGP diagnostic lines at runtime without requiring `-DBLE_KBD_HOST_DEBUG`. Pass `nullptr` to disable (and skip debug-only GATT descriptor inspection). |
+| `void setDebugLogCallback(DebugLogCallback cb)` | Registers `void (*)(const char* message)` to receive formatted BLE/SMP/HOGP diagnostic lines at runtime without requiring `-DBLE_KBD_HOST_DEBUG`. Pass `nullptr` to disable (and skip debug-only GATT descriptor inspection). Keep handlers brief because they may run in background BLE tasks. |
 
 ---
 

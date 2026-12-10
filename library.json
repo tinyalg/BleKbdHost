@@ -1,6 +1,6 @@
 {
     "name": "BleKbdHost",
-    "version": "0.5.1",
+    "version": "0.5.2",
     "description": "Connect external BLE HID keyboards to ESP32 and M5Stack. Non-blocking BLE Central/Host library.",
     "keywords": [
         "ble",
@@ -61,6 +61,11 @@
             "name": "KeyReleaseEvents",
             "base": "examples/KeyReleaseEvents",
             "files": ["KeyReleaseEvents.ino"]
+        },
+        {
+            "name": "M5_TypingBench",
+            "base": "examples/M5_TypingBench",
+            "files": ["M5_TypingBench.ino"]
         }
     ],
     "export": {

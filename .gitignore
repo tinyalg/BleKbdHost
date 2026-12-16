@@ -8,3 +8,4 @@ site/
 BleKbdHost-*.tar.gz
 dist/
 build/
+site-zensical/

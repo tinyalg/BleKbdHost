@@ -1,4 +1,4 @@
-name: Deploy MkDocs to GitHub Pages
+name: Deploy Zensical to GitHub Pages
 
 on:
   push:
@@ -7,6 +7,7 @@ on:
     paths:
       - "docs/**"
       - "mkdocs.yml"
+      - "mkdocs.prod.yml"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
@@ -34,8 +35,8 @@ jobs:
       - name: Install dependencies
         run: pip install -r docs/requirements.txt
 
-      - name: Build MkDocs site
-        run: mkdocs build --strict  -f mkdocs.prod.yml
+      - name: Build Zensical site
+        run: zensical build --strict -f mkdocs.prod.yml
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4

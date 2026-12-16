@@ -5,7 +5,7 @@ repo_url: https://github.com/tinyalg/BleKbdHost
 edit_uri: ""
 
 theme:
-  name: readthedocs
+  variant: modern
 
 nav:
   - Home: index.md
@@ -20,11 +20,5 @@ markdown_extensions:
       custom_fences:
         - name: mermaid
           class: mermaid
-          format: !!python/name:pymdownx.superfences.fence_div_format
+          format: !!python/name:pymdownx.superfences.fence_code_format
   - attr_list
-
-extra_css:
-  - extra.css
-
-extra_javascript:
-  - https://unpkg.com/mermaid@11/dist/mermaid.min.js

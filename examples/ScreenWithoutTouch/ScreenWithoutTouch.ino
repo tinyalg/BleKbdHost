@@ -131,9 +131,9 @@ void loop() {
         if (cmd == 'p' || cmd == 'P') {
             BleKbdHost::State cur = keyboard.getState();
             if (cur == BleKbdHost::State::PairingScan || cur == BleKbdHost::State::Connecting) {
-                Serial.println("Canceling pairing...");
-                keyboard.cancelPairing();
+                Serial.println("Pairing already in progress; wait for timeout.");
             } else {
+                Serial.println("Starting 30-second pairing scan...");
                 keyboard.startPairing(30000);
             }
         } else if (cmd == 'u' || cmd == 'U') {

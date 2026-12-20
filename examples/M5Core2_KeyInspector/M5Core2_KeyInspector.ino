@@ -109,7 +109,7 @@ void drawTopBar(BleKbdHost::State state) {
         case BleKbdHost::State::PairingScan:
             bgColor = TFT_ORANGE;
             lastShownSec = keyboard.getPairingRemainingSec();
-            label = String("PAIRING (") + lastShownSec + "s) [TAP:STOP]";
+            label = String("PAIRING (") + lastShownSec + "s)...";
             break;
         case BleKbdHost::State::Connecting: {
             uint32_t passcode = 0;
@@ -280,9 +280,7 @@ void loop() {
     auto touch = M5.Touch.getDetail();
     if (touch.wasPressed() && touch.y < 28) {
         BleKbdHost::State cur = keyboard.getState();
-        if (cur == BleKbdHost::State::PairingScan || cur == BleKbdHost::State::Connecting) {
-            keyboard.cancelPairing();
-        } else if (cur != BleKbdHost::State::Connected) {
+        if (cur == BleKbdHost::State::Idle || cur == BleKbdHost::State::WaitingReconnect) {
             keyboard.startPairing(30000);
         }
     }
@@ -320,7 +318,10 @@ void loop() {
     // BtnC hold (1.5s): Unpair all with visual hold indicator
     static int lastBtnCState = 0;
     int curBtnCState = 0;
-    if (M5.BtnC.isPressed()) {
+    BleKbdHost::State curSt = keyboard.getState();
+    bool canUnpair = (curSt == BleKbdHost::State::WaitingReconnect ||
+                      curSt == BleKbdHost::State::Connected);
+    if (canUnpair && M5.BtnC.isPressed()) {
         if (lastBtnCState == 2) {
             curBtnCState = 2; // Wait until finger is released
         } else if (M5.BtnC.pressedFor(1500)) {

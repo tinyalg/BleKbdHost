@@ -48,14 +48,15 @@ void printState(BleKbdHost::State state) {
             Serial.println("[State] WaitingReconnect (Send 'p' to pair new, 'u' to unpair)");
             break;
         case BleKbdHost::State::PairingScan:
-            Serial.printf("[State] PairingScan (%lus)... (Send 'p' to cancel)\n",
+            Serial.printf("[State] PairingScan (%lus)...\n",
                           (unsigned long)keyboard.getPairingRemainingSec());
             break;
         case BleKbdHost::State::Connecting:
             Serial.println("[State] Connecting...");
             break;
         case BleKbdHost::State::Connected:
-            Serial.printf("[State] Connected to: %s\n", keyboard.getDeviceName());
+            Serial.printf("[State] Connected to: %s (Send 'p' to pair new, 'u' to unpair)\n",
+                          keyboard.getDeviceName());
             break;
     }
 
@@ -99,17 +100,12 @@ void setup() {
 }
 
 void loop() {
-    // Serial commands: 'p' to start/cancel pairing, 'u' to unpair saved bonds
+    // Serial commands: 'p' to start pairing, 'u' to unpair saved bonds
     while (Serial.available() > 0) {
         char cmd = (char)Serial.read();
         if (cmd == 'p' || cmd == 'P') {
-            BleKbdHost::State cur = keyboard.getState();
-            if (cur == BleKbdHost::State::PairingScan || cur == BleKbdHost::State::Connecting) {
-                Serial.println("Canceling pairing...");
-                keyboard.cancelPairing();
-            } else {
+            Serial.println("Requesting 30-second pairing scan...");
                 keyboard.startPairing(30000);
-            }
         } else if (cmd == 'u' || cmd == 'U') {
             Serial.println("Unpairing all saved keyboards...");
             keyboard.requestUnpair();

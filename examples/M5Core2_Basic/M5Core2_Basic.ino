@@ -23,7 +23,7 @@ void drawKeyboardBadge(BleKbdHost::State state) {
     case BleKbdHost::State::PairingScan:
         bgColor = TFT_ORANGE;
         lastShownSec = keyboard.getPairingRemainingSec();
-        label = String("PAIRING (") + lastShownSec + "s) [TAP:STOP]";
+        label = String("PAIRING (") + lastShownSec + "s)...";
         break;
     case BleKbdHost::State::Connecting: {
         uint32_t passcode = 0;
@@ -115,9 +115,7 @@ void loop() {
     auto touch = M5.Touch.getDetail();
     if (touch.wasPressed() && touch.y < 30) {
         BleKbdHost::State cur = keyboard.getState();
-        if (cur == BleKbdHost::State::PairingScan || cur == BleKbdHost::State::Connecting) {
-            keyboard.cancelPairing();
-        } else if (cur != BleKbdHost::State::Connected) {
+        if (cur == BleKbdHost::State::Idle || cur == BleKbdHost::State::WaitingReconnect) {
             keyboard.startPairing(30000); // Accept new pairing for 30 seconds
         }
     }

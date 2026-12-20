@@ -1,4 +1,4 @@
 idf_component_register(
-    SRCS "main.cpp" "app_gatt_server.cpp"
+    SRCS "idf_shared_stack.cpp" "app_gatt_server.cpp"
     INCLUDE_DIRS "."
 )

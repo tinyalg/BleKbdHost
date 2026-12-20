@@ -102,9 +102,9 @@ extern "C" void app_main(void) {
             if (ch == 'p' || ch == 'P') {
                 BleKbdHost::State cur = keyboard.getState();
                 if (cur == BleKbdHost::State::PairingScan || cur == BleKbdHost::State::Connecting) {
-                    printf("Canceling pairing...\n");
-                    keyboard.cancelPairing();
+                    printf("Pairing already in progress; wait for timeout.\n");
                 } else {
+                    printf("Starting 30-second pairing scan...\n");
                     keyboard.startPairing(30000);
                 }
             } else if (ch == 'u' || ch == 'U') {

@@ -318,10 +318,10 @@ void drawBottomStats(uint32_t nowMs) {
         bandCanvas.drawCenterString(label, x + 48, 54, &fonts::Font2);
     };
 
-    bool scanning = (keyboard.getState() == BleKbdHost::State::PairingScan ||
+    bool busy = (keyboard.getState() == BleKbdHost::State::PairingScan ||
                      keyboard.getState() == BleKbdHost::State::Connecting);
     bool typingActive = (g_cursor > 0 && !g_finished);
-    drawSmallBtn(10,  scanning ? "CANCEL" : "PAIR",     TFT_ORANGE);
+    drawSmallBtn(10,  busy ? "WAIT.." : "PAIR",         busy ? TFT_DARKGREY : TFT_ORANGE);
     drawSmallBtn(112, typingActive ? "RESET" : "NEXT",  TFT_CYAN);
 
     // Prominent layout button (bottom-right): large current mode label ("US" or "JIS")
@@ -434,13 +434,11 @@ void handleKeyEvent(const BleKbdHost::KeyEvent& ev, uint32_t nowMs, uint32_t now
 
 void actionPairOrCancel() {
     BleKbdHost::State st = keyboard.getState();
-    if (st == BleKbdHost::State::PairingScan || st == BleKbdHost::State::Connecting) {
-        keyboard.cancelPairing();
-    } else {
+    if (st != BleKbdHost::State::PairingScan && st != BleKbdHost::State::Connecting) {
         keyboard.startPairing(30000);
+        g_topDirty    = true;
+        g_bottomDirty = true;
     }
-    g_topDirty    = true;
-    g_bottomDirty = true;
 }
 
 void actionUnpair() {

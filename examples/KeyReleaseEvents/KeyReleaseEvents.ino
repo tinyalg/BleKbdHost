@@ -137,9 +137,9 @@ void handleSerialCommands() {
         if (cmd == 'p' || cmd == 'P') {
             BleKbdHost::State cur = kbd.getState();
             if (cur == BleKbdHost::State::PairingScan || cur == BleKbdHost::State::Connecting) {
-                Serial.println("[Cmd] Canceling pairing...");
-                kbd.cancelPairing();
+                Serial.println("Pairing already in progress; wait for timeout.");
             } else {
+                Serial.println("Starting 30-second pairing scan...");
                 kbd.startPairing(30000);
             }
         } else if (cmd == 'u' || cmd == 'U') {

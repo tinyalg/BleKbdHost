@@ -90,7 +90,7 @@ class BleKbdHost {
     };
 
     struct PairedDevice {
-        char address[18]; // e.g., "aa:bb:cc:dd:ee:ff"
+        char address[18]; // Null-terminated MAC string, such as "aa:bb:cc:dd:ee:ff"
         char name[32];    // Saved device name (empty string if unknown)
         bool connected;   // True if currently connected
     };
@@ -106,11 +106,12 @@ class BleKbdHost {
     void begin(const char* hostName = "ESP32-BleHost", bool initBleStack = true);
     
     // --- Pairing & Connection Control (Non-blocking) ---
-    void setPasscodePairing(bool enable);          // Enable 6-digit Passcode display (call before begin())
-    bool getPasscodePairing() const;               // True if Passcode display mode is enabled
-    void startPairing(uint32_t timeoutMs = 30000); // Start scanning for a new keyboard
-    void cancelPairing();                          // Cancel active pairing scan or passcode wait
-    void requestUnpair();                          // Delete managed keyboard bonds and return to Idle
+    void setPasscodePairing(bool enable);          // Enable 6-digit passcode pairing (call before begin())
+    bool getPasscodePairing() const;               // True if 6-digit passcode pairing is enabled
+    void startPairing(uint32_t timeoutMs = 30000); // Scan for a new keyboard (ignored during PairingScan or Connecting)
+    [[deprecated("Has no effect. Wait for PairingScan to time out instead.")]]
+    void cancelPairing();                          // Deprecated; has no effect
+    void requestUnpair();                          // Disconnect and delete managed bonds (accepted in WaitingReconnect or Connected)
     bool hasSavedBond() const;                     // Check if at least one bond is saved
     int getPairedCount() const;                    // Get number of saved bonds
     bool getPairedDevice(int index, PairedDevice& outDevice) const; // Get saved device info by index

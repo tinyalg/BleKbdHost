@@ -6,6 +6,9 @@ Connect commercial Bluetooth Low Energy keyboards to ESP32 and M5Stack projects 
 
 BLE scanning, SMP encryption, 6-digit PIN pairing, Report Map parsing, and fast reconnection run in a background FreeRTOS task—leaving your UI loop completely non-blocking.
 
+![M5Stack running BleKbdHost with a wireless JIS BLE keyboard](m5stack_keypaletto.jpeg){ width="560" style="display: block; margin: 0 auto;" }
+
+
 ## Quick look
 
 Identical C++ API across **Arduino** (`setup()` / `loop()`) and **ESP-IDF** (`app_main()`):

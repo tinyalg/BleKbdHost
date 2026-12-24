@@ -105,7 +105,7 @@ void loop() {
         char cmd = (char)Serial.read();
         if (cmd == 'p' || cmd == 'P') {
             Serial.println("Requesting 30-second pairing scan...");
-                keyboard.startPairing(30000);
+            keyboard.startPairing(30000);
         } else if (cmd == 'u' || cmd == 'U') {
             Serial.println("Unpairing all saved keyboards...");
             keyboard.requestUnpair();

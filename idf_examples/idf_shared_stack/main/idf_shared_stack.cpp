@@ -84,7 +84,7 @@ static void printState(BleKbdHost::State state) {
             printf("[State] WaitingReconnect (Send 'p' to pair new, 'u' to unpair keyboards, 's' for summary)\n");
             break;
         case BleKbdHost::State::PairingScan:
-            printf("[State] PairingScan (%lus)... (Send 'p' to cancel)\n",
+            printf("[State] PairingScan (%lus)...\n",
                    (unsigned long)keyboard.getPairingRemainingSec());
             break;
         case BleKbdHost::State::Connecting:
@@ -118,7 +118,7 @@ extern "C" void app_main(void) {
     printf("1. Phone   : Connect to \"%s\" in nRF Connect / LightBlue, enable Notify, and Read once to bond (PIN: %06lu).\n",
            HOST_NAME, (unsigned long)APP_GATT_PASSKEY);
     printf("2. Keyboard: Send 'p' to pair a BLE keyboard, type a line, and press Enter to push via GATT Notify.\n");
-    printf("Commands   : [p] Pair/Cancel keyboard  [u] Unpair keyboards only  [a] Clear app/phone bonds  [s] Bond summary\n\n");
+    printf("Commands   : [p] Pair keyboard  [u] Unpair keyboards only  [a] Clear app/phone bonds  [s] Bond summary\n\n");
 
     // 1. Initialize NimBLE and security settings once at the application level
     bool usePasscode = true;

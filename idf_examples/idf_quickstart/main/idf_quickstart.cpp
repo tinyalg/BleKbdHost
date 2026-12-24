@@ -47,7 +47,7 @@ static void printState(BleKbdHost::State state) {
             printf("[State] WaitingReconnect (Send 'p' to pair new, 'u' to unpair)\n");
             break;
         case BleKbdHost::State::PairingScan:
-            printf("[State] PairingScan (%lus)... (Send 'p' to cancel)\n",
+            printf("[State] PairingScan (%lus)...\n",
                    (unsigned long)keyboard.getPairingRemainingSec());
             break;
         case BleKbdHost::State::Connecting:
@@ -96,7 +96,7 @@ extern "C" void app_main(void) {
     }
 
     while (true) {
-        // Console commands: 'p' to start/cancel pairing, 'u' to unpair saved bonds
+        // Console commands: 'p' to start pairing, 'u' to unpair saved bonds
         char ch = 0;
         while (read(STDIN_FILENO, &ch, 1) == 1) {
             if (ch == 'p' || ch == 'P') {

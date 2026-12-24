@@ -111,7 +111,7 @@ void setup() {
 void loop() {
     M5.update();
 
-    // 1. Tap the top status bar (y < 30) to start or cancel pairing (including passcode wait)
+    // 1. Tap the top status bar (y < 30) to start pairing when disconnected
     auto touch = M5.Touch.getDetail();
     if (touch.wasPressed() && touch.y < 30) {
         BleKbdHost::State cur = keyboard.getState();

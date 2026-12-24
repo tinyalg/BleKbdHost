@@ -251,7 +251,7 @@ void setup() {
     Serial.begin(115200);
     delay(200);
     Serial.println("\n=== BleKbdHost Full Key & BLE/HID Inspector ===");
-    Serial.println("Controls: TopBar=Pair/Stop | BtnA=US/JIS | BtnB=Unmapped Summary | BtnC(1.5s)=Unpair");
+    Serial.println("Controls: TopBar=Pair | BtnA=US/JIS | BtnB=Unmapped Summary | BtnC(1.5s)=Unpair");
     Serial.println("--------------------------------------------------------------------------------");
 
     auto cfg = M5.config();
@@ -276,7 +276,7 @@ void setup() {
 void loop() {
     M5.update();
 
-    // Tap top bar to start/cancel pairing (also cancels active passcode wait)
+    // Tap top bar to start pairing when disconnected
     auto touch = M5.Touch.getDetail();
     if (touch.wasPressed() && touch.y < 28) {
         BleKbdHost::State cur = keyboard.getState();

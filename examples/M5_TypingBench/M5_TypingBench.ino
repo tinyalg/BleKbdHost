@@ -1,6 +1,6 @@
 // M5_TypingBench.ino - Smooth 60fps typing benchmark for M5Unified boards (320x240+)
 // Controls:
-//   BtnA / [PAIR]  : Tap to start/cancel pairing, hold 2s to unpair
+//   BtnA / [PAIR]  : Tap to start pairing, hold 2s to unpair
 //   BtnB / [NEXT]  : Tap to switch sentence (or reset while typing)
 //   BtnC / [US/JIS]: Tap (or press F12 on keyboard) to toggle US / JIS layout
 //   Keyboard       : Esc = retry current sentence, Tab = next sentence
@@ -174,7 +174,7 @@ void drawTopBar() {
     if (st == BleKbdHost::State::Connected) {
         snprintf(header, sizeof(header), "BLE: %s", keyboard.getDeviceName());
     } else if (st == BleKbdHost::State::PairingScan) {
-        snprintf(header, sizeof(header), "Pairing (%lus)... Hold PAIR to unpair",
+        snprintf(header, sizeof(header), "BLE: Pairing (%lus)...",
                  (unsigned long)keyboard.getPairingRemainingSec());
     } else if (st == BleKbdHost::State::Connecting) {
         snprintf(header, sizeof(header), "BLE: Connecting...");

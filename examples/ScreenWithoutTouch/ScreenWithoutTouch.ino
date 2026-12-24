@@ -79,7 +79,7 @@ void printState(BleKbdHost::State state) {
             Serial.println("[State] WaitingReconnect (Send 'p' to pair new, 'u' to unpair)");
             break;
         case BleKbdHost::State::PairingScan:
-            Serial.printf("[State] PairingScan (%lus)... (Send 'p' to cancel)\n",
+            Serial.printf("[State] PairingScan (%lus)...\n",
                           (unsigned long)keyboard.getPairingRemainingSec());
             break;
         case BleKbdHost::State::Connecting:
@@ -106,7 +106,7 @@ void setup() {
     Serial.begin(115200);
     delay(200);
     Serial.println("\n=== BleKbdHost ScreenWithoutTouch Example ===");
-    Serial.println("Commands: [p] Pair/Cancel  [u] Unpair  [l] US/JIS");
+    Serial.println("Commands: [p] Pair  [u] Unpair  [l] US/JIS");
 
     // Optional: Use Japanese (JIS) layout instead of default US layout
     // keyboard.setLayout(BleKbdHost::Layout::JIS);
@@ -125,7 +125,7 @@ void setup() {
 }
 
 void loop() {
-    // Serial commands: 'p' to start/cancel pairing, 'u' to unpair saved bonds, 'l' to toggle US/JIS
+    // Serial commands: 'p' to start pairing, 'u' to unpair saved bonds, 'l' to toggle US/JIS
     while (Serial.available() > 0) {
         char cmd = (char)Serial.read();
         if (cmd == 'p' || cmd == 'P') {

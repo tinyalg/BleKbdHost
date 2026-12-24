@@ -12,7 +12,7 @@
  *      rather than ev.ascii, which would otherwise break if Shift changes mid-press.
  *
  * Serial Monitor commands (115200 baud):
- *   'p' : Start / cancel 30s pairing scan (or active passcode wait)
+ *   'p' : Start 30s pairing scan
  *   'u' : Unpair (delete all saved bonds)
  *   'r' : Toggle setKeyReleaseEvents(true / false) at runtime
  *   'l' : Toggle keyboard layout (US / JIS)
@@ -175,7 +175,7 @@ void setup() {
     Serial.begin(115200);
     delay(1000);
     Serial.println("\n=== BleKbdHost KeyReleaseEvents Example ===");
-    Serial.println("Commands: [p] Pair/Cancel  [u] Unpair  [r] Toggle Release  [l] US/JIS");
+    Serial.println("Commands: [p] Pair  [u] Unpair  [r] Toggle Release  [l] US/JIS");
 
     // Enable 6-digit passcode prompt on Serial Monitor and opt in to key-up events
     kbd.setPasscodePairing(true);
@@ -201,7 +201,7 @@ void loop() {
             Serial.printf("[State] Connected to: %s (Saved: %d)\n",
                           kbd.getDeviceName(), kbd.getPairedCount());
         } else if (st == BleKbdHost::State::PairingScan) {
-            Serial.printf("[State] PairingScan (%lus)... (Send 'p' to cancel)\n",
+            Serial.printf("[State] PairingScan (%lus)...\n",
                           (unsigned long)kbd.getPairingRemainingSec());
         } else {
             Serial.printf("[State] %s (Saved: %d)\n",

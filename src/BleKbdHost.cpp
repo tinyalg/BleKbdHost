@@ -1,9 +1,13 @@
+#if defined(ARDUINO) && defined(BLE_KBD_HOST_DEBUG)
+#if !defined(CORE_DEBUG_LEVEL) || (CORE_DEBUG_LEVEL < 3)
+#undef CORE_DEBUG_LEVEL
+#define CORE_DEBUG_LEVEL 3
+#endif
+#include <Arduino.h>
+#endif
 #include "BleKbdHost.h"
 #include "internal/BleKbdHid.h"
 #include "internal/BleKbdLabels.h"
-#if defined(ARDUINO) && defined(BLE_KBD_HOST_DEBUG)
-#include <Arduino.h>
-#endif
 #include <NimBLEDevice.h>
 #include <esp_idf_version.h>
 #include <esp_log.h>
@@ -390,11 +394,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         }
 #ifdef BLE_KBD_HOST_DEBUG
         else {
-#ifdef ARDUINO
-            Serial.println(buf);
-#else
-            printf("%s\n", buf);
-#endif
+            ESP_LOGI(TAG, "%s", buf);
         }
 #endif
     }

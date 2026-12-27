@@ -315,7 +315,13 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
 
     std::atomic<bool> pairRequested{false};
     std::atomic<bool> unpairRequested{false};
+    std::atomic<bool> commandInProgress{false};
     std::atomic<bool> disconnectedFlag{false};
+
+    // True while a BLE link is live until onDisconnect() fires
+    // (NimBLEClient::isConnected() becomes false immediately when disconnect() is called)
+    std::atomic<bool> sessionActive{false};
+
     std::atomic<Layout> layout{Layout::US};
     std::atomic<bool> numLock{true}; // Default ON so numpad types digits out of the box
     std::atomic<bool> emitRelease{false};
@@ -416,24 +422,54 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
     }
 
     void disconnectConnectedLink() {
-        if (pClient && pClient->isConnected()) {
-            // Wait long enough for Slave Latency or link supervision timeout so subsequent bond deletion succeeds
+        bool needPostDisconnectYield = false;
+        if (pClient && sessionActive.load(std::memory_order_acquire)) {
+            // NimBLEClient::disconnect() switches status to DISCONNECTING immediately, making
+            // isConnected() return false before the radio link actually terminates.
+            // Wait for onDisconnect() to clear sessionActive (across Slave Latency or Supervision
+            // Timeout) before deleting bonds or reusing pClient for a new scan/connection.
             uint32_t waitMs = 1500;
             uint16_t supTimeout = pClient->getConnInfo().getConnTimeout();
             if (supTimeout > 0) {
-                uint32_t linkTimeoutMs = static_cast<uint32_t>(supTimeout) * 10U + 200U;
+                // Allow up to BLE spec max supervision timeout (32s) + margin so we do not
+                // abandon wait before NimBLE's link timeout fires and race with a later connect().
+                uint32_t linkTimeoutMs = static_cast<uint32_t>(supTimeout) * 10U + 500U;
                 if (linkTimeoutMs > waitMs) {
-                    waitMs = (linkTimeoutMs <= 5000U) ? linkTimeoutMs : 5000U;
+                    waitMs = (linkTimeoutMs <= 33000U) ? linkTimeoutMs : 33000U;
                 }
             }
 
+            xSemaphoreTake(wakeSem, 0);
             pClient->disconnect();
-            const uint32_t maxPolls = waitMs / 10U;
-            for (uint32_t i = 0; i < maxPolls && pClient->isConnected(); i++) {
-                vTaskDelay(pdMS_TO_TICKS(10));
+
+            TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(waitMs);
+            while (sessionActive.load(std::memory_order_acquire)) {
+                int32_t remTicks = static_cast<int32_t>(deadline - xTaskGetTickCount());
+                if (remTicks <= 0) {
+                    logf("[WARN] disconnectConnectedLink() timed out (%lums)", (unsigned long)waitMs);
+                    sessionActive.store(false, std::memory_order_release);
+                    break;
+                }
+                xSemaphoreTake(wakeSem, static_cast<TickType_t>(remTicks));
             }
+            needPostDisconnectYield = true;
         }
-        disconnectedFlag.store(false, std::memory_order_release);
+
+        if (disconnectedFlag.exchange(false, std::memory_order_acq_rel)) {
+            needPostDisconnectYield = true;
+        }
+
+        if (needPostDisconnectYield) {
+            // NimBLE invokes onDisconnect() right before resetting its internal state to DISCONNECTED;
+            // yield briefly so its GAP event handler finishes post-callback cleanup.
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
+
+        // Re-notify worker if a pair/unpair request arrived while draining wakeSem
+        if (unpairRequested.load(std::memory_order_acquire) ||
+            pairRequested.load(std::memory_order_acquire)) {
+            notifyWorker();
+        }
     }
 
     void checkAdvertisedDevice(const NimBLEAdvertisedDevice* advertisedDevice, bool isCompleteResult) {
@@ -579,7 +615,10 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         prevConsumer = 0;
         prevConsumerBitmap = 0;
         consumerBitmapHandle = 0;
+        // Set disconnectedFlag before clearing sessionActive so disconnectConnectedLink()
+        // observing sessionActive == false (acquire) is guaranteed to see and clear it.
         disconnectedFlag.store(true, std::memory_order_release);
+        sessionActive.store(false, std::memory_order_release);
         notifyWorker();
     }
 
@@ -666,12 +705,19 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             pClient->setConnectTimeout(6000);
         }
 
+        // Clear stale disconnect flag and arm sessionActive before connect() so an immediate
+        // peer disconnect cannot race ahead of arming the flag.
+        disconnectedFlag.store(false, std::memory_order_release);
+        sessionActive.store(true, std::memory_order_release);
         bool connected = pClient->connect(addr);
         if (!connected && addr.getType() >= 2) {
             logf("[BLE] Retrying connect() with base address...");
+            disconnectedFlag.store(false, std::memory_order_release);
+            sessionActive.store(true, std::memory_order_release);
             connected = pClient->connect(toBaseAddress(addr));
         }
         if (!connected) {
+            sessionActive.store(false, std::memory_order_release);
             clearPasscode();
             clearDeferredConnParams();
             logf("[BLE] connect() failed");
@@ -699,7 +745,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             clearDeferredConnParams();
             logf("[HID] Service 0x1812 not found; disconnecting");
             lastError.store(Error::NoHidService, std::memory_order_release);
-            pClient->disconnect();
+            disconnectConnectedLink();
             return false;
         }
 
@@ -718,7 +764,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
                 !pairRequested.load(std::memory_order_acquire)) {
                 lastError.store(Error::AuthFailed, std::memory_order_release);
             }
-            pClient->disconnect();
+            disconnectConnectedLink();
             return false;
         }
         clearPasscode();
@@ -920,7 +966,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             NimBLEAddress peerAddr = pClient->getPeerAddress();
             NimBLEAddress idAddr = pClient->getConnInfo().getIdAddress();
             lastError.store(Error::SubscribeFailed, std::memory_order_release);
-            pClient->disconnect();
+            disconnectConnectedLink();
             if (fromPairingScan) {
                 NimBLEDevice::deleteBond(peerAddr);
                 NimBLEDevice::deleteBond(toBaseAddress(peerAddr));
@@ -1163,6 +1209,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
                 vTaskDelay(pdMS_TO_TICKS(100));
                 self->enterDefaultStandby();
                 self->stateChanged.store(true, std::memory_order_release);
+                self->commandInProgress.store(false, std::memory_order_release);
                 continue;
             }
 
@@ -1170,6 +1217,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             if (self->pairRequested.exchange(false, std::memory_order_acq_rel)) {
                 uint32_t ms = self->pairingReqTimeoutMs.load(std::memory_order_acquire);
                 self->enterPairingScan(ms);
+                self->commandInProgress.store(false, std::memory_order_release);
                 continue;
             }
 
@@ -1299,6 +1347,16 @@ void BleKbdHost::startPairing(uint32_t timeoutMs) {
         impl_->logf("[BLE] startPairing() ignored while in %s", stateStr(cur));
         return;
     }
+    if (impl_->commandInProgress.exchange(true, std::memory_order_acq_rel)) {
+        impl_->logf("[BLE] startPairing() ignored (request already in progress)");
+        return;
+    }
+    cur = getState();
+    if (cur == State::PairingScan || cur == State::Connecting) {
+        impl_->commandInProgress.store(false, std::memory_order_release);
+        impl_->logf("[BLE] startPairing() ignored while in %s", stateStr(cur));
+        return;
+    }
     impl_->pairingReqTimeoutMs.store(timeoutMs, std::memory_order_release);
     impl_->pairRequested.store(true, std::memory_order_release);
     impl_->notifyWorker();
@@ -1313,6 +1371,16 @@ void BleKbdHost::requestUnpair() {
     if (!impl_->started) return;
     State cur = getState();
     if (cur != State::WaitingReconnect && cur != State::Connected) {
+        impl_->logf("[BLE] requestUnpair() ignored while in %s", stateStr(cur));
+        return;
+    }
+    if (impl_->commandInProgress.exchange(true, std::memory_order_acq_rel)) {
+        impl_->logf("[BLE] requestUnpair() ignored (request already in progress)");
+        return;
+    }
+    cur = getState();
+    if (cur != State::WaitingReconnect && cur != State::Connected) {
+        impl_->commandInProgress.store(false, std::memory_order_release);
         impl_->logf("[BLE] requestUnpair() ignored while in %s", stateStr(cur));
         return;
     }

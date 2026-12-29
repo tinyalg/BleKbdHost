@@ -104,11 +104,21 @@ void loop() {
     while (Serial.available() > 0) {
         char cmd = (char)Serial.read();
         if (cmd == 'p' || cmd == 'P') {
-            Serial.println("Requesting 30-second pairing scan...");
-            keyboard.startPairing(30000);
+            BleKbdHost::State cur = keyboard.getState();
+            if (cur == BleKbdHost::State::PairingScan || cur == BleKbdHost::State::Connecting) {
+                Serial.println("Pairing already in progress; wait for timeout.");
+            } else {
+                Serial.println("Starting 30-second pairing scan...");
+                keyboard.startPairing(30000);
+            }
         } else if (cmd == 'u' || cmd == 'U') {
-            Serial.println("Unpairing all saved keyboards...");
-            keyboard.requestUnpair();
+            BleKbdHost::State cur = keyboard.getState();
+            if (cur == BleKbdHost::State::WaitingReconnect || cur == BleKbdHost::State::Connected) {
+                Serial.println("Unpairing all saved keyboards...");
+                keyboard.requestUnpair();
+            } else {
+                Serial.println("Unpair is only available while Connected or WaitingReconnect.");
+            }
         }
     }
 

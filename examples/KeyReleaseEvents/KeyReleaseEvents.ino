@@ -143,8 +143,13 @@ void handleSerialCommands() {
                 kbd.startPairing(30000);
             }
         } else if (cmd == 'u' || cmd == 'U') {
-            Serial.println("[Cmd] Unpairing all saved keyboards...");
-            kbd.requestUnpair();
+            BleKbdHost::State cur = kbd.getState();
+            if (cur == BleKbdHost::State::WaitingReconnect || cur == BleKbdHost::State::Connected) {
+                Serial.println("[Cmd] Unpairing all saved keyboards...");
+                kbd.requestUnpair();
+            } else {
+                Serial.println("[Cmd] Unpair is only available while Connected or WaitingReconnect.");
+            }
         } else if (cmd == 'r' || cmd == 'R') {
             bool next = !kbd.getKeyReleaseEvents();
             kbd.setKeyReleaseEvents(next);

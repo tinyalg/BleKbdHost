@@ -432,7 +432,7 @@ void handleKeyEvent(const BleKbdHost::KeyEvent& ev, uint32_t nowMs, uint32_t now
     g_bottomDirty = true;
 }
 
-void actionPairOrCancel() {
+void actionStartPairing() {
     BleKbdHost::State st = keyboard.getState();
     if (st != BleKbdHost::State::PairingScan && st != BleKbdHost::State::Connecting) {
         keyboard.startPairing(30000);
@@ -442,8 +442,11 @@ void actionPairOrCancel() {
 }
 
 void actionUnpair() {
-    keyboard.requestUnpair();
-    resetSession();
+    BleKbdHost::State st = keyboard.getState();
+    if (st == BleKbdHost::State::WaitingReconnect || st == BleKbdHost::State::Connected) {
+        keyboard.requestUnpair();
+        resetSession();
+    }
 }
 
 void actionNextOrReset() {
@@ -505,7 +508,7 @@ void handleButtonsAndTouch(uint32_t nowMs) {
         actionUnpair();
     }
     if (M5.BtnA.wasReleased() && !btnALongHandled) {
-        actionPairOrCancel();
+        actionStartPairing();
     }
     if (M5.BtnB.wasReleased()) actionNextOrReset();
     if (M5.BtnC.wasReleased()) actionToggleLayout();
@@ -530,7 +533,7 @@ void handleButtonsAndTouch(uint32_t nowMs) {
     if (t.wasReleased()) {
         int upBtn = hitOnScreenButton(t.x, t.y);
         if (!touchLongHandled && touchBtnDown >= 0 && upBtn == touchBtnDown) {
-            if (upBtn == 0)      actionPairOrCancel();
+            if (upBtn == 0)      actionStartPairing();
             else if (upBtn == 1) actionNextOrReset();
             else if (upBtn == 2) actionToggleLayout();
         }

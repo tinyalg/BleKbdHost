@@ -1,5 +1,5 @@
 // Example for non-touch M5Stack boards (M5StickC, M5StickC Plus, M5Stack Basic/Gray/Fire)
-// // Pair/unpair or switch layout via USB Serial ('p' / 'u' / 'l'), then use standalone with on-screen status badge.
+// Pair/unpair or switch layout via USB Serial ('p' / 'u' / 'l'), then use standalone with on-screen status badge.
 
 #include <M5Unified.h>
 #include <Arduino.h>
@@ -137,8 +137,13 @@ void loop() {
                 keyboard.startPairing(30000);
             }
         } else if (cmd == 'u' || cmd == 'U') {
-            Serial.println("Unpairing all saved keyboards...");
-            keyboard.requestUnpair();
+            BleKbdHost::State cur = keyboard.getState();
+            if (cur == BleKbdHost::State::WaitingReconnect || cur == BleKbdHost::State::Connected) {
+                Serial.println("Unpairing all saved keyboards...");
+                keyboard.requestUnpair();
+            } else {
+                Serial.println("Unpair is only available while Connected or WaitingReconnect.");
+            }
         } else if (cmd == 'l' || cmd == 'L') {
             auto next = (keyboard.getLayout() == BleKbdHost::Layout::US)
                             ? BleKbdHost::Layout::JIS

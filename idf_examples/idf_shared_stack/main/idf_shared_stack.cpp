@@ -152,8 +152,13 @@ extern "C" void app_main(void) {
                     keyboard.startPairing(30000);
                 }
             } else if (ch == 'u' || ch == 'U') {
-                printf("Unpairing BleKbdHost-managed keyboards only...\n");
-                keyboard.requestUnpair();
+                BleKbdHost::State cur = keyboard.getState();
+                if (cur == BleKbdHost::State::WaitingReconnect || cur == BleKbdHost::State::Connected) {
+                    printf("Unpairing BleKbdHost-managed keyboards only...\n");
+                    keyboard.requestUnpair();
+                } else {
+                    printf("Unpair is only available while Connected or WaitingReconnect.\n");
+                }
             } else if (ch == 'a' || ch == 'A') {
                 int removed = appGatt.clearBondsExcept(isManagedKeyboardBond);
                 printf("[GATT] Cleared %d app/phone bond(s) (keyboard bonds untouched)\n", removed);

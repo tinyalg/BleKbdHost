@@ -108,8 +108,13 @@ extern "C" void app_main(void) {
                     keyboard.startPairing(30000);
                 }
             } else if (ch == 'u' || ch == 'U') {
-                printf("Unpairing all saved keyboards...\n");
-                keyboard.requestUnpair();
+                BleKbdHost::State cur = keyboard.getState();
+                if (cur == BleKbdHost::State::WaitingReconnect || cur == BleKbdHost::State::Connected) {
+                    printf("Unpairing all saved keyboards...\n");
+                    keyboard.requestUnpair();
+                } else {
+                    printf("Unpair is only available while Connected or WaitingReconnect.\n");
+                }
             }
         }
 

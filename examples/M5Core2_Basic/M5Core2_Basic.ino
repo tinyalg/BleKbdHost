@@ -121,9 +121,15 @@ void loop() {
     }
     
     // 2. Hold BtnC (bottom-right) for 1.5s to clear all saved bonds
-    if (M5.BtnC.pressedFor(1500)) {
-        keyboard.requestUnpair();
-        delay(300);
+    static bool btnCTriggered = false;
+    if (!M5.BtnC.isPressed()) {
+        btnCTriggered = false;
+    } else if (!btnCTriggered && M5.BtnC.pressedFor(1500)) {
+        BleKbdHost::State cur = keyboard.getState();
+        if (cur == BleKbdHost::State::WaitingReconnect || cur == BleKbdHost::State::Connected) {
+            btnCTriggered = true;
+            keyboard.requestUnpair();
+        }
     }
     
     // 3. Redraw status bar and saved device list on state changes

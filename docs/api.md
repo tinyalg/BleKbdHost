@@ -147,7 +147,7 @@ JIS keyboards print Hiragana legends on standard keys, but hardware keyboards **
 
 ## Debug logging
 
-Detailed BLE/SMP/HOGP diagnostic logs are disabled by default so they never interfere with Arduino serial protocols and skip debug-only GATT descriptor reads during connection setup. On ESP-IDF, `begin()` emits a single `ESP_LOGI` line under tag `"BleKbdHost"` reporting NVS ledger initialization or reuse.
+Detailed BLE/SMP/HOGP diagnostic logs are disabled by default so they never interfere with Arduino serial protocols and skip debug-only GATT descriptor reads during connection setup. On ESP-IDF (and Arduino builds with `CORE_DEBUG_LEVEL >= 3`), `begin()` emits a single `ESP_LOGI` line under tag `"BleKbdHost"` reporting NVS ledger initialization or reuse.
 
 You can enable detailed BLE/SMP/HOGP logs in two ways:
 
@@ -158,7 +158,7 @@ You can enable detailed BLE/SMP/HOGP logs in two ways:
    });
    ```
 
-2. **Compile-time flag:** Define `BLE_KBD_HOST_DEBUG` to print directly to `Serial` on Arduino or `stdout` (`printf`) on ESP-IDF:
+2. **Compile-time flag:** Define `BLE_KBD_HOST_DEBUG` to emit diagnostic lines via `ESP_LOGI` under tag `"BleKbdHost"` on both Arduino and ESP-IDF (when no `setDebugLogCallback()` handler is registered; if a callback is set, logs route exclusively to the callback). On Arduino, defining `BLE_KBD_HOST_DEBUG` automatically raises `CORE_DEBUG_LEVEL` to `3` (Info) inside `BleKbdHost.cpp` if unset or lower:
     * **PlatformIO (`platformio.ini`):**
 
         ```ini

@@ -32,7 +32,6 @@ Before integrating `BleKbdHost` into your own project, test your Bluetooth keybo
     ```ini
     monitor_speed = 115200
     lib_deps =
-        h2zero/NimBLE-Arduino@^2.5.2
         tinyalg/BleKbdHost
     ```
 
@@ -42,12 +41,12 @@ Before integrating `BleKbdHost` into your own project, test your Bluetooth keybo
 ### 2. Run the 3-point check
 
 1. **Pairing:** On first boot with no saved bond, `QuickStart` starts a **30-second pairing scan**. Put your keyboard into pairing mode:
-   - If `[Passcode] Type XXXXXX on your keyboard and press Enter` appears (common on Logicool / Logitech keyboards), type those 6 digits on the keyboard and press **`Enter`**.
+   - If `[Passcode] Type XXXXXX on your keyboard and press Enter` appears (common on Logitech keyboards), type those 6 digits on the keyboard and press **`Enter`**.
    - Check that `[State] Connected to: <Keyboard Name>` appears in the Serial Monitor.
 2. **Typing:** Type letters, numbers (including numeric keypad keys if present), symbols, `Enter`, and `Backspace` on your keyboard and confirm they appear in the Serial Monitor.
    - *JIS keyboard users:* Uncomment `keyboard.setLayout(BleKbdHost::Layout::JIS);` in `setup()` and switch multi-OS keyboards to **Windows mode** if symbols don't match keycaps.
 3. **Sleep & Reconnection:** Turn off the keyboard (or let it enter sleep mode), then turn it back on or press a key. Confirm that it reconnects automatically without re-entering a passcode.
-    - To test another keyboard (or cancel an active scan / passcode wait), send **`p`** from the Serial Monitor.
+    - To test another keyboard, send **`p`** from the Serial Monitor.
     - To erase all saved bonds, send **`u`** from the Serial Monitor.
 
 ### `QuickStart` sketch (`examples/QuickStart/QuickStart.ino`)
@@ -103,14 +102,15 @@ void printState(BleKbdHost::State state) {
             Serial.println("[State] WaitingReconnect (Send 'p' to pair new, 'u' to unpair)");
             break;
         case BleKbdHost::State::PairingScan:
-            Serial.printf("[State] PairingScan (%lus)... (Send 'p' to cancel)\n",
+            Serial.printf("[State] PairingScan (%lus)...\n",
                           (unsigned long)keyboard.getPairingRemainingSec());
             break;
         case BleKbdHost::State::Connecting:
             Serial.println("[State] Connecting...");
             break;
         case BleKbdHost::State::Connected:
-            Serial.printf("[State] Connected to: %s\n", keyboard.getDeviceName());
+            Serial.printf("[State] Connected to: %s (Send 'p' to pair new, 'u' to unpair)\n",
+                          keyboard.getDeviceName());
             break;
     }
 
@@ -154,20 +154,25 @@ void setup() {
 }
 
 void loop() {
-    // Serial commands: 'p' to start/cancel pairing, 'u' to unpair saved bonds
+    // Serial commands: 'p' to start pairing, 'u' to unpair saved bonds
     while (Serial.available() > 0) {
         char cmd = (char)Serial.read();
         if (cmd == 'p' || cmd == 'P') {
             BleKbdHost::State cur = keyboard.getState();
             if (cur == BleKbdHost::State::PairingScan || cur == BleKbdHost::State::Connecting) {
-                Serial.println("Canceling pairing...");
-                keyboard.cancelPairing();
+                Serial.println("Pairing already in progress; wait for timeout.");
             } else {
+                Serial.println("Starting 30-second pairing scan...");
                 keyboard.startPairing(30000);
             }
         } else if (cmd == 'u' || cmd == 'U') {
-            Serial.println("Unpairing all saved keyboards...");
-            keyboard.requestUnpair();
+            BleKbdHost::State cur = keyboard.getState();
+            if (cur == BleKbdHost::State::WaitingReconnect || cur == BleKbdHost::State::Connected) {
+                Serial.println("Unpairing all saved keyboards...");
+                keyboard.requestUnpair();
+            } else {
+                Serial.println("Unpair is only available while Connected or WaitingReconnect.");
+            }
         }
     }
 
@@ -223,11 +228,10 @@ Once your keyboard passes `QuickStart`, add `BleKbdHost` to your own sketch and 
 
 #### PlatformIO
 
-Add `NimBLE-Arduino` (**v2.5.2 or later**) and `BleKbdHost` to `lib_deps` in your `platformio.ini`:
+Add `BleKbdHost` to `lib_deps` in your `platformio.ini` (`NimBLE-Arduino` is resolved automatically):
 
 ```ini
 lib_deps =
-    h2zero/NimBLE-Arduino@^2.5.2
     tinyalg/BleKbdHost
 ```
 
@@ -245,8 +249,8 @@ In `QuickStart`, those hooks are wired to the Serial Monitor (`'p'`, `'u'`, and 
 
 | `QuickStart` serial trigger | Library hook | Typical hardware UI equivalent |
 | --- | --- | --- |
-| Send `'p'` | `startPairing(30000)` / `cancelPairing()` | Press a physical pairing button or tap a screen button to start scanning or abort an active scan / passcode wait. |
-| Send `'u'` | `requestUnpair()` | Hold a reset button (such as `BtnC` in `M5Core2_Basic`) to erase saved bonds. |
+| Send `'p'` | `startPairing(30000)` | Press a physical pairing button or tap a screen button to start a 30-second pairing scan. |
+| Send `'u'` | `requestUnpair()` | Hold a reset button (such as `BtnC` in `M5Core2_Basic`) while connected or waiting to reconnect to erase saved bonds. |
 
 #### Status feedback (`BleKbdHost` → LEDs / Display)
 
@@ -321,7 +325,7 @@ void loop() {
 `BleKbdHost` manages BLE connections asynchronously through five states (`BleKbdHost::State`):
 
 1. **`Idle`:** The host enters this state after `begin()` when no saved bonds exist in flash, or after you call `requestUnpair()`. Scanning stops in this state.
-2. **`PairingScan`:** Starts when you call `startPairing(timeoutMs)`. The host actively scans for peripherals advertising the BLE HID Service (`0x1812`). If the timeout expires or you call `cancelPairing()`, the host returns to `WaitingReconnect` (if saved bonds exist) or `Idle` (if none exist).
+2. **`PairingScan`:** Starts when you call `startPairing(timeoutMs)`. The host actively scans for peripherals advertising the BLE HID Service (`0x1812`). If the timeout expires, the host returns to `WaitingReconnect` (if saved bonds exist) or `Idle` (if none exist).
 3. **`Connecting`:** Starts when the scan finds a target keyboard. The host keeps slave latency at `0` for fast setup, verifies the HID service, performs `Just Works` or 6-digit `Passkey Entry` encryption and bonding, parses the Report Map, switches to Report Mode, subscribes to input reports, restores the keyboard's power-saving connection parameters, and caches the resolved device name in NVS. If subscription fails during a new pairing, the temporary bond is automatically rolled back.
 4. **`Connected`:** Ready to receive keystrokes and Consumer Control events through `pollEvent()` or `readChar()`.
 5. **`WaitingReconnect`:** The host enters this state at boot if saved bonds exist, or whenever a bonded keyboard disconnects (such as during power-saving sleep). It watches for bonded addresses—including RPA-resolved addresses—and reconnects using the stored bond without prompting for a passcode again.
@@ -332,10 +336,10 @@ stateDiagram-v2
     [*] --> WaitingReconnect: Saved bonds
 
     Idle --> PairingScan: startPairing()
-    PairingScan --> Idle: Timeout / cancel (no bonds)
+    PairingScan --> Idle: Timeout (no bonds)
 
     WaitingReconnect --> PairingScan: startPairing()
-    PairingScan --> WaitingReconnect: Timeout / cancel (saved bonds)
+    PairingScan --> WaitingReconnect: Timeout (saved bonds)
 
     PairingScan --> Connecting: HID keyboard found
     Connecting --> PairingScan: Failed (time remaining)
@@ -347,9 +351,8 @@ stateDiagram-v2
 
 > **Additional transitions (omitted from diagram for clarity):**
 >
-> * Calling `cancelPairing()` while `Connecting` aborts the active connection or passcode wait and returns to `WaitingReconnect` (if saved bonds exist) or `Idle` (if none exist).
-> * Calling `requestUnpair()` from any state clears all saved bonds and returns immediately to `Idle`.
-> * Calling `startPairing()` while `Connecting` or `Connected` disconnects the current keyboard and enters `PairingScan`.
+> * Calling `startPairing()` while `Connected` disconnects the current keyboard and enters `PairingScan` (ignored during `PairingScan` or `Connecting`).
+> * Calling `requestUnpair()` while `WaitingReconnect` or `Connected` disconnects any active link, clears managed bonds, and returns to `Idle` (ignored in `Idle`, `PairingScan`, or `Connecting`).
 > * If a connection attempt in `Connecting` fails on reconnect or after the pairing timer has already expired, the host returns directly to `WaitingReconnect` (if saved bonds exist) or `Idle` (if none exist).
 
 ---
@@ -391,7 +394,7 @@ idf.py set-target esp32s3
 idf.py flash monitor
 ```
 
-The console workflow (`'p'` to pair/cancel, `'u'` to unpair, 6-digit passcode prompt, and live typing) is identical to the Arduino `QuickStart` in [Step 1](#2-run-the-3-point-check) and [Step 2](#step-2-check-the-test-result).
+The console workflow (`'p'` to pair, `'u'` to unpair, 6-digit passcode prompt, and live typing) is identical to the Arduino `QuickStart` in [Step 1](#2-run-the-3-point-check) and [Step 2](#step-2-check-the-test-result).
 
 > **Native USB Serial/JTAG boards (ESP32-S3 / C3 / C6 / H2):** By default, ESP-IDF treats USB Serial/JTAG as an output-only secondary console, so typing `'p'` or `'u'` in `idf.py monitor` won't register. Uncomment `CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y` in `sdkconfig.defaults` (before running `set-target`, or delete `sdkconfig` and rebuild) to enable console input over native USB.
 >

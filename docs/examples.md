@@ -1,6 +1,6 @@
 # Examples
 
-The `examples/` directory contains six sample applications. All five examples enable `setPasscodePairing(true)` out of the box—displaying a 6-digit PIN prompt when pairing keyboards that require Passkey Entry (such as Logicool / Logitech models) while automatically using `Just Works` for keyboards without PIN entry:
+The `examples/` directory contains six sample applications. All six examples enable `setPasscodePairing(true)` out of the box—displaying a 6-digit PIN prompt when pairing keyboards that require Passkey Entry (such as Logitech models) while automatically using `Just Works` for keyboards without PIN entry:
 
 1. **`QuickStart`:** Minimal serial output sketch for any ESP32 board with no display dependencies.
 2. **`ScreenWithoutTouch`:** Standalone display sketch for non-touch M5Stack boards (such as M5StickC Plus and M5Stack Basic)—pair in advance over USB Serial, then unplug the cable and type directly onto the screen.
@@ -31,7 +31,6 @@ The `examples/` directory contains six sample applications. All five examples en
         ```ini
         monitor_speed = 115200
         lib_deps =
-            h2zero/NimBLE-Arduino@^2.5.2
             tinyalg/BleKbdHost
         ```
 
@@ -41,7 +40,6 @@ The `examples/` directory contains six sample applications. All five examples en
         monitor_speed = 115200
         lib_deps =
             m5stack/M5Unified@^0.2.29
-            h2zero/NimBLE-Arduino@^2.5.2
             tinyalg/BleKbdHost
         ```
 
@@ -59,7 +57,7 @@ A minimal sketch that prints saved keyboards, connection state changes, 6-digit 
 - **Startup:** Lists all saved keyboards from NVS (`getPairedCount()` and `getPairedDevice()`).
 - **First boot (no saved bond):** Opens a 30-second pairing scan (`startPairing(30000)`). Put your BLE keyboard into pairing mode to connect; if the keyboard requests a PIN, type the 6 digits printed on Serial and press `Enter`.
 - **Subsequent boots:** Enters `State::WaitingReconnect` and reconnects automatically whenever a bonded keyboard wakes up (without re-entering a passcode).
-- **Pair another keyboard or reset bonds:** Send `p` or `u` from the Serial Monitor at any time (no re-flashing required).
+- **Pair another keyboard or reset bonds:** Send `p` or `u` from the Serial Monitor (no re-flashing required; see valid states below).
 
 ### Serial commands
 
@@ -67,8 +65,8 @@ Send single-character commands from the Serial Monitor (`115200` bps):
 
 | Command | Action |
 | --- | --- |
-| **`p`** | Starts a 30-second pairing scan (`startPairing(30000)`), disconnecting any active session, or cancels an active scan / passcode wait (`cancelPairing()`). |
-| **`u`** | Calls `requestUnpair()` to disconnect and erase all saved BLE bonds and cached NVS device names. |
+| **`p`** | Starts a 30-second pairing scan (`startPairing(30000)`), disconnecting any active session (ignored during `PairingScan` or `Connecting`). |
+| **`u`** | Calls `requestUnpair()` to disconnect and erase all saved BLE bonds and cached NVS device names (accepted in `WaitingReconnect` or `Connected`). |
 
 > **JIS keyboard users:** Uncomment `keyboard.setLayout(BleKbdHost::Layout::JIS);` in `setup()` before calling `keyboard.begin()`.
 
@@ -103,8 +101,8 @@ When connected to a PC, send single-character commands from the Serial Monitor (
 
 | Command | Action |
 | --- | --- |
-| **`p`** | Starts a 30-second pairing scan (`startPairing(30000)`), or cancels an active scan / passcode wait (`cancelPairing()`). |
-| **`u`** | Calls `requestUnpair()` to disconnect and erase all saved BLE bonds and cached NVS device names. |
+| **`p`** | Starts a 30-second pairing scan (`startPairing(30000)`), disconnecting any active session (ignored during `PairingScan` or `Connecting`). |
+| **`u`** | Calls `requestUnpair()` to disconnect and erase all saved BLE bonds and cached NVS device names (accepted in `WaitingReconnect` or `Connected`). |
 | **`l`** | Toggles keymap decoding at runtime between `Layout::US` and `Layout::JIS`. |
 
 ---
@@ -129,7 +127,7 @@ The application divides the `320x240` screen into three independent regions:
 | --- | --- | --- |
 | `State::Idle` | Dark grey | `KB: NONE [TAP TO PAIR]` |
 | `State::WaitingReconnect` | Navy | `KB: STANDBY [TAP:NEW]` |
-| `State::PairingScan` | Orange | `PAIRING (<sec>s) [TAP:STOP]` |
+| `State::PairingScan` | Orange | `PAIRING (<sec>s)` |
 | `State::Connecting` | Orange / Magenta | `KB: CONNECTING...` (or Magenta `PASSCODE: <6 digits> [Enter]` during PIN entry) |
 | `State::Connected` | Dark green | `KB: <Device Name>` |
 
@@ -137,8 +135,8 @@ The application divides the `320x240` screen into three independent regions:
 
 | Input | Action |
 | --- | --- |
-| **Tap top status bar** | Starts a 30-second pairing scan (`startPairing(30000)`) when disconnected, or cancels an active scan / passcode wait (`cancelPairing()`). |
-| **Hold `BtnC` (1.5 seconds)** | Calls `requestUnpair()` to disconnect and erase all saved BLE bonds and cached NVS device names. |
+| **Tap top status bar** | Starts a 30-second pairing scan (`startPairing(30000)`) when disconnected. |
+| **Hold `BtnC` (1.5 seconds)** | Calls `requestUnpair()` to disconnect and erase all saved BLE bonds and cached NVS device names (accepted in `WaitingReconnect` or `Connected`). |
 
 > **JIS keyboard users:** Uncomment `keyboard.setLayout(BleKbdHost::Layout::JIS);` in `setup()` before calling `keyboard.begin()`.
 
@@ -164,10 +162,10 @@ A full diagnostic workbench designed to verify every key on US and JIS keyboards
 
 | Input | Action |
 | --- | --- |
-| **Tap top status bar** | Starts a 30-second pairing scan when disconnected, or cancels an active scan / passcode wait. |
+| **Tap top status bar** | Starts a 30-second pairing scan (`startPairing(30000)`) when disconnected. |
 | **Tap `BtnA`** | Toggles keymap decoding at runtime between `Layout::US` and `Layout::JIS`. |
 | **Tap `BtnB`** | Clears the typing area and prints a summary of all unique unmapped keycodes and consumer codes to the Serial Monitor. |
-| **Hold `BtnC` (1.5 seconds)** | Calls `requestUnpair()` to clear all saved BLE bonds and NVS names. |
+| **Hold `BtnC` (1.5 seconds)** | Calls `requestUnpair()` to clear all saved BLE bonds and NVS names (accepted in `WaitingReconnect` or `Connected`). |
 
 ### Serial Monitor output
 
@@ -207,8 +205,8 @@ Send single-character commands from the Serial Monitor (`115200` bps):
 
 | Command | Action |
 | --- | --- |
-| **`p`** | Starts a 30-second pairing scan or cancels an active scan / passcode wait. |
-| **`u`** | Calls `requestUnpair()` to disconnect and erase all saved BLE bonds and cached NVS device names. |
+| **`p`** | Starts a 30-second pairing scan (`startPairing(30000)`), disconnecting any active session (ignored during `PairingScan` or `Connecting`). |
+| **`u`** | Calls `requestUnpair()` to disconnect and erase all saved BLE bonds and cached NVS device names (accepted in `WaitingReconnect` or `Connected`). |
 | **`r`** | Toggles `setKeyReleaseEvents(true / false)` at runtime to compare default vs. key-release behavior. |
 | **`l`** | Toggles keymap decoding at runtime between `Layout::US` and `Layout::JIS`. |
 
@@ -216,7 +214,7 @@ Send single-character commands from the Serial Monitor (`115200` bps):
 
 ```text
 === BleKbdHost KeyReleaseEvents Example ===
-Commands: [p] Pair/Cancel  [u] Unpair  [r] Toggle Release  [l] US/JIS
+Commands: [p] Pair  [u] Unpair  [r] Toggle Release  [l] US/JIS
 [State] Connected to: BT5 Keyboard (Saved: 1)
 [DOWN] key=0x04 mod=0x00 special=None(0) ascii=0x61 ('a')   | Held: [0x04]
 [DOWN] key=0x05 mod=0x00 special=None(0) ascii=0x62 ('b')   | Held: [0x04 0x05]
@@ -248,7 +246,7 @@ An interactive typing benchmark for `M5Unified` boards with a `320x240` or large
 
 Source: `idf_examples/idf_quickstart/main/main.cpp`
 
-A native ESP-IDF v5.0+ console application providing the exact same behavior and serial commands (`'p'` to pair/cancel, `'u'` to unpair, 6-digit passcode prompts, saved bond listing, and live ASCII typing) as [`examples/QuickStart`](#1-quickstart).
+A native ESP-IDF v5.0+ console application providing the exact same behavior and serial commands (`'p'` to pair, `'u'` to unpair, 6-digit passcode prompts, saved bond listing, and live ASCII typing) as [`examples/QuickStart`](#1-quickstart).
 
 ### Create and flash from the ESP Component Registry
 

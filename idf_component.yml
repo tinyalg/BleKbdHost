@@ -1,5 +1,5 @@
-version: "0.5.2"
-description: "Connect external BLE HID keyboards to ESP32. Non-blocking BLE Central/Host library for ESP-IDF and Arduino."
+version: "0.6.0"
+description: "Connect off-the-shelf BLE HID keyboards to ESP32. Non-blocking BLE Central/Host library for ESP-IDF and Arduino."
 url: "https://blekbdhost.tinyalg.com"
 repository: "https://github.com/tinyalg/BleKbdHost.git"
 documentation: "https://blekbdhost.tinyalg.com"

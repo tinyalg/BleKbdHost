@@ -8,7 +8,7 @@ body:
         ### Before you submit (Please read)
         `BleKbdHost` is a personal open-source project, **not** a commercial product.
         - **Best-effort only:** Submitting a report does **not** guarantee a fix, workaround, or timeline. I do not purchase hardware to reproduce device-specific issues, and some keyboards cannot be supported due to protocol limitations.
-        - **Logs are essential:** If something isn't working, reports with complete diagnostic logs (following the steps below) may be reviewed when time permits.
+        - **Logs are essential:** If something isn't working, reports with complete diagnostic logs (following the exact steps below) may be reviewed when time permits.
         - **Working reports welcome:** If you confirmed a new keyboard model works well, feel free to share it here too!
 
   - type: checkboxes
@@ -19,7 +19,7 @@ body:
       options:
         - label: I checked the [Compatibility & HOGP notes](https://blekbdhost.tinyalg.com/compatibility/) and confirmed my keyboard is **BLE (HOGP)**—not Bluetooth Classic (such as Apple Magic Keyboard or older BT 2.0/3.0 models) and not a touchpad/mouse combo with in-band Report IDs.
           required: true
-        - label: I tested with the latest release of `BleKbdHost` using an unmodified example (`QuickStart` or `M5Core2_KeyInspector`), and switched multi-OS keyboards to **Windows mode** if applicable.
+        - label: I tested with the latest release of `BleKbdHost` using `QuickStart` (with diagnostic callbacks below) or `M5Core2_KeyInspector`, and switched multi-OS keyboards to **Windows mode** if applicable.
           required: true
         - label: I understand this is a personal project with **no support guarantee** (best-effort review only).
           required: true
@@ -40,7 +40,7 @@ body:
     attributes:
       label: Keyboard brand, exact model number, and layout
       description: Include regional SKU and layout (US / JIS / etc.) if printed on the back label.
-      placeholder: "e.g., Logicool K250 (K250GRd, JIS layout)"
+      placeholder: "e.g., Logitech K250 (Logicool K250GRd, JIS layout)"
     validations:
       required: true
 
@@ -48,8 +48,8 @@ body:
     id: environment
     attributes:
       label: Board, IDE, and versions
-      description: Board name, PlatformIO (`espressif32` version) or Arduino IDE (`esp32` core version), and `BleKbdHost` version.
-      placeholder: "e.g., ESP32 DevKitC / Arduino IDE (esp32 v3.3.12) / BleKbdHost v0.4.0"
+      description: Board name, PlatformIO (`espressif32` version), Arduino IDE (`esp32` core version), or ESP-IDF version, and `BleKbdHost` version.
+      placeholder: "e.g., ESP32 DevKitC / Arduino IDE (esp32 v3.3.12) / BleKbdHost v0.6.0"
     validations:
       required: true
 
@@ -57,10 +57,11 @@ body:
     id: behavior
     attributes:
       label: What happened?
-      description: Briefly describe how you put the keyboard into pairing mode, whether a 6-digit passcode was requested, and what worked or failed.
+      description: Describe how you put the keyboard into pairing mode, whether a 6-digit passcode was requested, and the exact order of keys pressed during log capture.
       placeholder: |
         - OS mode key pressed (if any): Fn + W
         - Passcode requested?: Yes / No
+        - Keys pressed during log capture (in exact order): a, VolumeUp, Calculator
         - Observed behavior: ...
     validations:
       required: true
@@ -70,27 +71,41 @@ body:
       value: |
         ---
         ### How to capture diagnostic logs (Required if reporting a problem)
-        Please attach the **unedited** Serial Monitor output (`115200` baud) from boot through the failure or key press:
+        Follow **Step 1** and **Step 2** so the log includes both the initial `Report Map` hex dump and raw key notifications:
 
+        #### Step 1: Flash a diagnostic sketch
         - **Option A — Any ESP32 board (`QuickStart`):**
-          Open `examples/QuickStart/QuickStart.ino` and add the debug callback right before `kbd.begin();` inside `setup()`:
+          Open `examples/QuickStart/QuickStart.ino` and add **both** callbacks right before `keyboard.begin("ESP32-BleHost");` inside `setup()`:
           ```cpp
-          kbd.setDebugLogCallback([](const char* msg) { Serial.println(msg); });
-          kbd.begin();
+          // On ESP-IDF (idf_quickstart), replace Serial.println / Serial.printf with printf.
+          keyboard.setDebugLogCallback([](const char* msg) {
+              Serial.println(msg);
+          });
+          keyboard.setRawReportCallback([](uint16_t handle, const uint8_t* data, size_t len) {
+              Serial.printf("[RAW] handle=0x%04X len=%2u data:", handle, (unsigned)len);
+              for (size_t i = 0; i < len; i++) Serial.printf(" %02X", data[i]);
+              Serial.println();
+          });
+          keyboard.begin("ESP32-BleHost");
           ```
-          Flash the sketch, send `u` then `p` over Serial Monitor, and attempt to pair / press the problematic keys.
-
         - **Option B — M5Stack Core2 (`M5Core2_KeyInspector`):**
-          Flash `examples/M5Core2_KeyInspector/M5Core2_KeyInspector.ino` as-is (diagnostics are already enabled). If reporting missing keys, press those keys and then press **BtnB** to print the `Unmapped Codes` summary.
+          Flash `examples/M5Core2_KeyInspector/M5Core2_KeyInspector.ino` as-is (both callbacks are already enabled).
+
+        #### Step 2: Run this exact capture sequence (`115200` baud)
+        1. **Fresh pair (required for Report Map):** Open Serial Monitor. If already paired, send `u` (unpair), wait for `[State] Idle`, and then send `p` (pair), and put the keyboard into pairing mode so `[HID] Report Map` and `[HID] Char 0x2A4D` appear in the log.
+        2. **Baseline + problem keys:** Once `Connected`, press the **`a`** key **once** (baseline), then slowly press each **missing or broken key once** (do not mash keys; on `M5Core2_KeyInspector`, press **BtnB** afterward to print the `Unmapped Codes` summary).
+        3. **Record & paste:** List the exact key press order under **What happened?** above, and paste the **unedited** Serial output from boot through your key presses below.
 
   - type: textarea
     id: logs
     attributes:
       label: Serial Monitor diagnostic log
-      description: Paste the raw Serial output here (it will be formatted as a code block automatically). Remove any personal device names from nearby BLE scans if needed.
+      description: Paste the unedited Serial output from boot through pairing and key presses (formatted as a code block automatically). Remove unrelated nearby BLE device names if needed.
       render: text
       placeholder: |
         [BLE] Host Security : ...
         [BLE] Target Found  : ...
-        [SMP] ...
+        [SMP] Auth Complete : ...
         [HID] Report Map    : ...
+        [HID] Char 0x2A4D   : ...
+        [RAW] handle=0x0024 len= 8 data: ...

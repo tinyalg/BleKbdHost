@@ -36,7 +36,7 @@ flowchart TB
 
 | Layer | Protocol / mechanism | What it handles |
 | --- | --- | --- |
-| **Your application** | Single loop / task (Arduino `loop()` or one ESP-IDF task) | Polls `pollStateChange()`, `pollPasscode()`, and `pollEvent()`, drives LEDs/displays, and triggers `startPairing()`, `cancelPairing()`, or `requestUnpair()` from your UI. |
+| **Your application** | Single loop / task (Arduino `loop()` or one ESP-IDF task) | Polls `pollStateChange()`, `pollPasscode()`, and `pollEvent()`, drives LEDs/displays, and triggers `startPairing()` or `requestUnpair()` from your UI. |
 | **`BleKbdHost`** | FreeRTOS task + Queue + NVS | Manages the 5-state lifecycle, scan duty cycles, slave-latency deferral during setup, RPA address matching, HOGP initialization order, Report Map Consumer bitmap parsing, US/JIS/numpad decoding, and NVS keyboard bond ledger / name caching. |
 | **`NimBLE-Arduino` / `esp-nimble-cpp`** | GAP, SMP, GATT | Performs radio scanning, link establishment, `Just Works` or 6-digit `Passkey Entry` (MITM) encryption and flash bond storage, GATT service discovery, and notification callbacks. |
 
@@ -108,7 +108,7 @@ sequenceDiagram
 Standard BLE client tutorials—such as reading a temperature sensor—rarely work with commercial keyboards because HOGP enforces stricter protocol rules across GAP, SMP, and GATT:
 
 - **Verify HID before encrypting:** During `Connecting`, `BleKbdHost` checks for the HID service (`0x1812`) before calling `secureConnection()`. This avoids bonding with unrelated peripherals, and if report subscription fails during a new pairing, the temporary bond is rolled back automatically.
-- **Encryption, bonding, and optional Passkey Entry:** Commercial keyboards withhold input notifications until SMP encryption completes. By default, `BleKbdHost` uses `Just Works` (`NoInputNoOutput`) so headless boards can pair without a screen. Calling `setPasscodePairing(true)` before `begin()` switches the host IO capability to `DisplayOnly` with MITM protection, generating a 6-digit passcode for keyboards that mandate Passkey Entry (such as Logicool / Logitech models) while automatically falling back to `Just Works` for `NoInputNoOutput` keyboards.
+- **Encryption, bonding, and optional Passkey Entry:** Commercial keyboards withhold input notifications until SMP encryption completes. By default, `BleKbdHost` uses `Just Works` (`NoInputNoOutput`) so headless boards can pair without a screen. Calling `setPasscodePairing(true)` before `begin()` switches the host IO capability to `DisplayOnly` with MITM protection, generating a 6-digit passcode for keyboards that mandate Passkey Entry (such as Logitech models) while automatically falling back to `Just Works` for `NoInputNoOutput` keyboards.
 - **Report Map parsing and multi-characteristic subscription:** Many keyboards expect the host to read the Report Map (`0x2A4B`) and switch to Report Mode (`0x2A4E = 0x01`) just like desktop operating systems. `BleKbdHost` also parses `0x2A4B` alongside Report Reference descriptors (`0x2908`) to map 1-bit bitmap Consumer Control reports automatically, and subscribes to every Notify-capable `0x2A4D` endpoint (falling back to Boot Keyboard Input `0x2A22` only if none exist).
 - **Deferring slave latency during HOGP setup:** On reconnection, battery-powered keyboards frequently request high peripheral slave latency (for example, skipping 20–23 connection events, or ~360 ms per GATT round-trip) right after link re-encryption. If accepted immediately, multi-characteristic discovery and subscription can stall for tens of seconds. `BleKbdHost` temporarily rejects non-zero latency updates while in `State::Connecting`—and resolves bonded device names from NVS before querying `GAP 0x2A00`—then restores the keyboard's preferred power-saving parameters right before entering `State::Connected`.
 - **RPA address normalization on reconnect:** After bonding, keyboards using Resolvable Private Addresses can advertise with resolved address types (`PUBLIC_ID` / `RANDOM_ID`). Normalizing address types and matching against NimBLE's stored bond list prevents "pairs once, never reconnects" failures.
@@ -123,7 +123,7 @@ Standard BLE client tutorials—such as reading a temperature sensor—rarely wo
 | `Idle` | Stopped | — | No saved bonds; zero scan power. |
 | `WaitingReconnect` | Passive (`SCAN_REQ` off) | `150 ms` / `30 ms` (20%) | Minimizes power and heat in compact devices (such as M5StickC Plus) while catching bonded keyboards immediately on initial packets. |
 | `PairingScan` | Active (`SCAN_REQ` on) | `100 ms` / `80 ms` (80%) | Time-limited window that requests Scan Responses to reliably inspect the HID Service UUID (`0x1812`). |
-| `Connecting` | Stopped | — | Stops scanning, establishes the link with `Latency=0`, performs SMP encryption (including optional 6-digit passcode entry), and completes HOGP setup. Can be aborted at any point via `cancelPairing()`. |
+| `Connecting` | Stopped | — | Stops scanning, establishes the link with `Latency=0`, performs SMP encryption (including optional 6-digit passcode entry), and completes HOGP setup. |
 | `Connected` | Stopped | — | Pure 1-to-1 HID link with peripheral power-saving parameters restored and zero background scan overhead. |
 
 ### Decoupling UI from BLE state

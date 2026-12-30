@@ -6,6 +6,7 @@
 #include <Arduino.h>
 #endif
 #include "BleKbdHost.h"
+#include "internal/BleKbdConnParams.h"
 #include "internal/BleKbdHid.h"
 #include "internal/BleKbdLabels.h"
 #include <NimBLEDevice.h>
@@ -25,6 +26,7 @@
 #include <vector>
 
 namespace {
+    using blekbd::internal::ConnParamGate;
     using blekbd::internal::ConsumerBitmapInfo;
     using blekbd::internal::addrTypeStr;
     using blekbd::internal::disconnectReasonStr;
@@ -297,18 +299,6 @@ namespace {
             default:                                  return "Unknown";
         }
     }
-
-    // Validate BLE Core Spec connection parameter bounds and supervision timeout rule:
-    // Supervision_Timeout_ms > (1 + Latency) * Interval_Max_ms * 2
-    bool isValidConnParams(const ble_gap_upd_params* p) {
-        if (!p) return false;
-        if (p->itvl_min < 6 || p->itvl_max > 3200 || p->itvl_min > p->itvl_max) return false;
-        if (p->latency > 499) return false;
-        if (p->supervision_timeout < 10 || p->supervision_timeout > 3200) return false;
-        uint32_t lhs = static_cast<uint32_t>(p->supervision_timeout) * 4U;
-        uint32_t rhs = (1U + static_cast<uint32_t>(p->latency)) * static_cast<uint32_t>(p->itvl_max);
-        return lhs > rhs;
-    }
 } // namespace
 
 #ifdef BLE_KBD_HOST_DEBUG
@@ -380,13 +370,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
     std::atomic<bool> peerWasBondedBeforeConn{false};
 
     // Deferred peripheral connection parameters while GATT/HID setup is running
-    std::atomic<bool> deferConnParams{false};
-    std::atomic<bool> hasDeferredParams{false};
-    std::atomic<bool> smpCompleted{false};
-    std::atomic<uint16_t> deferredItvlMin{0};
-    std::atomic<uint16_t> deferredItvlMax{0};
-    std::atomic<uint16_t> deferredLatency{0};
-    std::atomic<uint16_t> deferredTimeout{0};
+    ConnParamGate connParamGate;
 
     bool started = false;
     bool pairingMode = false;
@@ -446,12 +430,6 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         passcodeActive.store(false, std::memory_order_release);
         passcodePending.store(false, std::memory_order_release);
         activePasscode.store(0, std::memory_order_release);
-    }
-
-    void clearDeferredConnParams() {
-        deferConnParams.store(false, std::memory_order_release);
-        hasDeferredParams.store(false, std::memory_order_release);
-        smpCompleted.store(false, std::memory_order_release);
     }
 
     void disconnectConnectedLink() {
@@ -553,7 +531,11 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         (void)client;
         if (!params) return true;
 
-        if (!isValidConnParams(params)) {
+        const auto decision = connParamGate.evaluate(params->itvl_min,
+                                                     params->itvl_max,
+                                                     params->latency,
+                                                     params->supervision_timeout);
+        if (decision == ConnParamGate::Decision::RejectedInvalid) {
             ESP_LOGW(TAG, "[BLE] ConnParams Req: Interval=%.2f..%.2fms, Latency=%u, Timeout=%ums -> Rejected (invalid)",
                      params->itvl_min * 1.25f,
                      params->itvl_max * 1.25f,
@@ -567,25 +549,19 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             return false;
         }
 
-        const bool deferring = deferConnParams.load(std::memory_order_acquire);
-        const bool smpDone   = smpCompleted.load(std::memory_order_acquire);
-        if (deferring && (!smpDone || params->latency > 0)) {
-            deferredItvlMin.store(params->itvl_min, std::memory_order_relaxed);
-            deferredItvlMax.store(params->itvl_max, std::memory_order_relaxed);
-            deferredLatency.store(params->latency, std::memory_order_relaxed);
-            deferredTimeout.store(params->supervision_timeout, std::memory_order_relaxed);
-            hasDeferredParams.store(true, std::memory_order_release);
-
+        if (decision != ConnParamGate::Decision::Accepted) {
+            const char* reason = (decision == ConnParamGate::Decision::DeferredSmpPending)
+                ? "SMP pending"
+                : "keep Latency=0";
             BKH_LOGI(this, "[BLE] ConnParams Req: Interval=%.2f..%.2fms, Latency=%u, Timeout=%ums -> Deferred (%s)",
                      params->itvl_min * 1.25f,
                      params->itvl_max * 1.25f,
                      (unsigned)params->latency,
                      (unsigned)(params->supervision_timeout * 10),
-                     !smpDone ? "SMP pending" : "keep Latency=0");
+                     reason);
             return false;
         }
 
-        hasDeferredParams.store(false, std::memory_order_release);
         BKH_LOGI(this, "[BLE] ConnParams Req: Interval=%.2f..%.2fms, Latency=%u, Timeout=%ums -> Accepted",
                  params->itvl_min * 1.25f,
                  params->itvl_max * 1.25f,
@@ -611,7 +587,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         clearPasscode();
         bool enc  = connInfo.isEncrypted();
         if (enc) {
-            smpCompleted.store(true, std::memory_order_release);
+            connParamGate.markSmpCompleted();
         }
         bool auth = connInfo.isAuthenticated();
         bool bond = connInfo.isBonded();
@@ -647,7 +623,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
     void onDisconnect(NimBLEClient* client, int reason) override {
         (void)client;
         clearPasscode();
-        clearDeferredConnParams();
+        connParamGate.reset();
         BKH_LOGI(this, "[BLE] Disconnected  : reason=%d (0x%03X: %s)",
                  reason, (unsigned)(reason & 0xFFF), disconnectReasonStr(reason));
 
@@ -741,9 +717,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
     bool connectToTarget(const NimBLEAddress& addr, bool fromPairingScan) {
         clearPasscode();
         passcodeTriggeredInConn.store(false, std::memory_order_release);
-        hasDeferredParams.store(false, std::memory_order_release);
-        smpCompleted.store(false, std::memory_order_release);
-        deferConnParams.store(true, std::memory_order_release);
+        connParamGate.beginSetup();
         setState(State::Connecting);
 
         bool alreadyBonded = isPeerBonded(addr);
@@ -783,7 +757,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         if (!connected) {
             sessionActive.store(false, std::memory_order_release);
             clearPasscode();
-            clearDeferredConnParams();
+            connParamGate.reset();
             BKH_LOGI(this, "[BLE] connect() failed");
             if (!unpairRequested.load(std::memory_order_acquire) &&
                 !pairRequested.load(std::memory_order_acquire)) {
@@ -806,7 +780,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         NimBLERemoteService* pHidSvc = pClient->getService(UUID_HID_SERVICE);
         if (!pHidSvc) {
             clearPasscode();
-            clearDeferredConnParams();
+            connParamGate.reset();
             BKH_LOGI(this, "[HID] Service 0x1812 not found; disconnecting");
             lastError.store(Error::NoHidService, std::memory_order_release);
             disconnectConnectedLink();
@@ -822,7 +796,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
 
         if (!pClient->secureConnection()) {
             clearPasscode();
-            clearDeferredConnParams();
+            connParamGate.reset();
             BKH_LOGI(this, "[SMP] secureConnection() failed or canceled");
             if (!unpairRequested.load(std::memory_order_acquire) &&
                 !pairRequested.load(std::memory_order_acquire)) {
@@ -832,7 +806,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             return false;
         }
         clearPasscode();
-        smpCompleted.store(true, std::memory_order_release);
+        connParamGate.markSmpCompleted();
 
         // Resolve device name (Advertised -> NVS Cache -> GAP 0x2A00 -> MAC address)
         const char* nameSrc = "Advertised";
@@ -1027,7 +1001,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
 
         // 5. Disconnect and fail if no characteristics were subscribed
         if (subscribedCount == 0) {
-            clearDeferredConnParams();
+            connParamGate.reset();
             NimBLEAddress peerAddr = pClient->getPeerAddress();
             NimBLEAddress idAddr = pClient->getConnInfo().getIdAddress();
             lastError.store(Error::SubscribeFailed, std::memory_order_release);
@@ -1044,18 +1018,15 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         }
 
         // Restore peripheral's preferred power-saving connection parameters now that GATT setup is done
-        deferConnParams.store(false, std::memory_order_release);
-        if (hasDeferredParams.exchange(false, std::memory_order_acq_rel)) {
-            uint16_t minItvl = deferredItvlMin.load(std::memory_order_relaxed);
-            uint16_t maxItvl = deferredItvlMax.load(std::memory_order_relaxed);
-            uint16_t lat     = deferredLatency.load(std::memory_order_relaxed);
-            uint16_t tout    = deferredTimeout.load(std::memory_order_relaxed);
-            bool updOk = pClient->updateConnParams(minItvl, maxItvl, lat, tout);
+        ConnParamGate::Params restored{};
+        if (connParamGate.finishSetupAndTake(restored)) {
+            bool updOk = pClient->updateConnParams(
+                restored.itvlMin, restored.itvlMax, restored.latency, restored.timeout);
             BKH_LOGI(this, "[BLE] ConnParams    : Restored Interval=%.2f..%.2fms, Latency=%u, Timeout=%ums -> %s",
-                     minItvl * 1.25f,
-                     maxItvl * 1.25f,
-                     (unsigned)lat,
-                     (unsigned)(tout * 10),
+                     restored.itvlMin * 1.25f,
+                     restored.itvlMax * 1.25f,
+                     (unsigned)restored.latency,
+                     (unsigned)(restored.timeout * 10),
                      updOk ? "Requested" : "FAILED");
         }
 

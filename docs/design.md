@@ -44,7 +44,7 @@ flowchart TB
 
 `src/BleKbdHost.h` is the single public header exposed to applications, using the Pimpl idiom (`struct Impl`) so NimBLE and FreeRTOS headers never leak into user code. 
 
-Internally, `src/BleKbdHost.cpp` manages the NimBLE task, SMP callbacks, GATT setup, and the NVS bond ledger, while NimBLE-independent HID Report Map parsing, keymap tables, and diagnostic label helpers live under `src/internal/`.
+Internally, `src/BleKbdHost.cpp` manages the NimBLE task, SMP callbacks, GATT setup, and the NVS bond ledger, while NimBLE-independent connection-parameter validation/deferral policy, HID Report Map parsing, keymap tables, and diagnostic label helpers live under `src/internal/`.
 
 
 

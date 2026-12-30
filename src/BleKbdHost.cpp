@@ -472,6 +472,10 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
                 }
             }
 
+            // Note: If the peripheral powered off abruptly without sending LL_TERMINATE_IND,
+            // local pClient->disconnect() typically aborts after ~6 unacknowledged connection
+            // events (reason 0x216) rather than waiting out the full Supervision Timeout;
+            // waitMs simply acts as an upper safety ceiling until onDisconnect() fires.
             xSemaphoreTake(wakeSem, 0);
             pClient->disconnect();
 
@@ -540,6 +544,11 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         checkAdvertisedDevice(advertisedDevice, true);
     }
 
+    // Note: Returning true only relays acceptance to NimBLE; NimBLEClientCallbacks provides no
+    // completion callback confirming that the controller applied the new parameters (verifying
+    // active values requires getConnInfo()), and concurrent link-layer procedures such as initial
+    // link setup or SMP encryption can leave an accepted request unapplied. Deferring pre-SMP
+    // requests avoids that collision window so workerTask can apply them via updateConnParams().
     bool onConnParamsUpdateRequest(NimBLEClient* client, const ble_gap_upd_params* params) override {
         (void)client;
         if (!params) return true;

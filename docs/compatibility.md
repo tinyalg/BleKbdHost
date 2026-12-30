@@ -37,7 +37,7 @@ Additionally tested on:
 - Supports both **`Just Works`** (default) and **6-digit `Passkey Entry` (MITM)** pairing (`setPasscodePairing(true)`), with automatic fallback to `Just Works` when pairing with `NoInputNoOutput` keyboards.
 - Reads and parses the HID Report Map (`0x2A4B`), switches to Report Mode (`0x01`), and binds Report Reference descriptors (`0x2908`) so commercial keyboards transmit standard keys, numpad keys, and media keys reliably.
 - Supports **7-byte**, **8-byte**, and **11-byte** keyboard input reports alongside both **16-bit array** and **1-bit bitmap** Consumer Control reports, while ignoring vendor-specific control packets (such as 19-byte Logitech HID++ notifications).
-- Defers non-zero peripheral slave latency during `State::Connecting` and prioritizes NVS cached device names for fast reconnection, restoring the keyboard's power-saving connection parameters once setup finishes.
+- Validates peripheral connection parameter requests against BLE Core Specification bounds, defers pre-encryption and non-zero slave latency updates during `State::Connecting` (while allowing post-SMP `Latency=0` updates and prioritizing NVS cached device names for fast setup), and restores the keyboard's power-saving parameters once HID subscription finishes.
 - Normalizes Resolvable Private Address (RPA) types for reliable automatic reconnection after a reboot or keyboard sleep.
 
 `BleKbdHost` implements a BLE **HOGP Report Host** conforming to Bluetooth SIG specifications:

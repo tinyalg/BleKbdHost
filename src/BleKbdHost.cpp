@@ -311,6 +311,34 @@ namespace {
     }
 } // namespace
 
+#ifdef BLE_KBD_HOST_DEBUG
+#define BKH_LOGI(inst, ...) do { \
+    if ((inst)->debugCallback.load(std::memory_order_acquire)) { \
+        (inst)->invokeDebugCallback(__VA_ARGS__); \
+    } else { \
+        ESP_LOGI(TAG, __VA_ARGS__); \
+    } \
+} while (0)
+#define BKH_LOGW(inst, ...) do { \
+    if ((inst)->debugCallback.load(std::memory_order_acquire)) { \
+        (inst)->invokeDebugCallback(__VA_ARGS__); \
+    } else { \
+        ESP_LOGW(TAG, __VA_ARGS__); \
+    } \
+} while (0)
+#else
+#define BKH_LOGI(inst, ...) do { \
+    if ((inst)->debugCallback.load(std::memory_order_acquire)) { \
+        (inst)->invokeDebugCallback(__VA_ARGS__); \
+    } \
+} while (0)
+#define BKH_LOGW(inst, ...) do { \
+    if ((inst)->debugCallback.load(std::memory_order_acquire)) { \
+        (inst)->invokeDebugCallback(__VA_ARGS__); \
+    } \
+} while (0)
+#endif
+
 struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbacks {
     QueueHandle_t eventQueue = nullptr;
     SemaphoreHandle_t wakeSem = nullptr;
@@ -391,25 +419,16 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
 #endif
     }
 
-    void logf(const char* fmt, ...) const {
+    __attribute__((format(printf, 2, 3)))
+    void invokeDebugCallback(const char* fmt, ...) const {
         auto cb = debugCallback.load(std::memory_order_acquire);
-#ifndef BLE_KBD_HOST_DEBUG
         if (!cb) return;
-#endif
         char buf[192];
         va_list args;
         va_start(args, fmt);
         vsnprintf(buf, sizeof(buf), fmt, args);
         va_end(args);
-
-        if (cb) {
-            cb(buf);
-        }
-#ifdef BLE_KBD_HOST_DEBUG
-        else {
-            ESP_LOGI(TAG, "%s", buf);
-        }
-#endif
+        cb(buf);
     }
 
     void notifyWorker() {
@@ -460,7 +479,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             while (sessionActive.load(std::memory_order_acquire)) {
                 int32_t remTicks = static_cast<int32_t>(deadline - xTaskGetTickCount());
                 if (remTicks <= 0) {
-                    logf("[WARN] disconnectConnectedLink() timed out (%lums)", (unsigned long)waitMs);
+                    BKH_LOGW(this, "[WARN] disconnectConnectedLink() timed out (%lums)", (unsigned long)waitMs);
                     sessionActive.store(false, std::memory_order_release);
                     break;
                 }
@@ -531,13 +550,11 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
                      params->itvl_max * 1.25f,
                      (unsigned)params->latency,
                      (unsigned)(params->supervision_timeout * 10));
-            if (debugCallback.load(std::memory_order_acquire)) {
-                logf("[WARN] [BLE] ConnParams Req: Interval=%.2f..%.2fms, Latency=%u, Timeout=%ums -> Rejected (invalid)",
-                     params->itvl_min * 1.25f,
-                     params->itvl_max * 1.25f,
-                     (unsigned)params->latency,
-                     (unsigned)(params->supervision_timeout * 10));
-            }
+            invokeDebugCallback("[WARN] [BLE] ConnParams Req: Interval=%.2f..%.2fms, Latency=%u, Timeout=%ums -> Rejected (invalid)",
+                                params->itvl_min * 1.25f,
+                                params->itvl_max * 1.25f,
+                                (unsigned)params->latency,
+                                (unsigned)(params->supervision_timeout * 10));
             return false;
         }
 
@@ -550,21 +567,21 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             deferredTimeout.store(params->supervision_timeout, std::memory_order_relaxed);
             hasDeferredParams.store(true, std::memory_order_release);
 
-            logf("[BLE] ConnParams Req: Interval=%.2f..%.2fms, Latency=%u, Timeout=%ums -> Deferred (%s)",
-                 params->itvl_min * 1.25f,
-                 params->itvl_max * 1.25f,
-                 (unsigned)params->latency,
-                 (unsigned)(params->supervision_timeout * 10),
-                 !smpDone ? "SMP pending" : "keep Latency=0");
+            BKH_LOGI(this, "[BLE] ConnParams Req: Interval=%.2f..%.2fms, Latency=%u, Timeout=%ums -> Deferred (%s)",
+                     params->itvl_min * 1.25f,
+                     params->itvl_max * 1.25f,
+                     (unsigned)params->latency,
+                     (unsigned)(params->supervision_timeout * 10),
+                     !smpDone ? "SMP pending" : "keep Latency=0");
             return false;
         }
 
         hasDeferredParams.store(false, std::memory_order_release);
-        logf("[BLE] ConnParams Req: Interval=%.2f..%.2fms, Latency=%u, Timeout=%ums -> Accepted",
-             params->itvl_min * 1.25f,
-             params->itvl_max * 1.25f,
-             (unsigned)params->latency,
-             (unsigned)(params->supervision_timeout * 10));
+        BKH_LOGI(this, "[BLE] ConnParams Req: Interval=%.2f..%.2fms, Latency=%u, Timeout=%ums -> Accepted",
+                 params->itvl_min * 1.25f,
+                 params->itvl_max * 1.25f,
+                 (unsigned)params->latency,
+                 (unsigned)(params->supervision_timeout * 10));
         return true;
     }
 
@@ -576,8 +593,8 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         activePasscode.store(code, std::memory_order_release);
         passcodeActive.store(true, std::memory_order_release);
         passcodePending.store(true, std::memory_order_release);
-        logf("[SMP] Passcode Req  : %06lu (Peer=KeyboardOnly/KeyboardDisplay, MITM active)",
-             (unsigned long)code);
+        BKH_LOGI(this, "[SMP] Passcode Req  : %06lu (Peer=KeyboardOnly/KeyboardDisplay, MITM active)",
+                 (unsigned long)code);
         return code;
     }
 
@@ -611,19 +628,19 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         }
 
         NimBLEAddress idAddr = connInfo.getIdAddress();
-        logf("[SMP] Auth Complete : Encrypted=%d, Authenticated(MITM)=%d, Bonded=%d, KeySize=%u",
-             enc ? 1 : 0, auth ? 1 : 0, bond ? 1 : 0, (unsigned)keySize);
-        logf("[SMP] Effective Mode: %s", modeDesc);
-        logf("[SMP] Identity Addr : %s (%s)",
-             idAddr.toString().c_str(), addrTypeStr(idAddr.getType()));
+        BKH_LOGI(this, "[SMP] Auth Complete : Encrypted=%d, Authenticated(MITM)=%d, Bonded=%d, KeySize=%u",
+                 enc ? 1 : 0, auth ? 1 : 0, bond ? 1 : 0, (unsigned)keySize);
+        BKH_LOGI(this, "[SMP] Effective Mode: %s", modeDesc);
+        BKH_LOGI(this, "[SMP] Identity Addr : %s (%s)",
+                 idAddr.toString().c_str(), addrTypeStr(idAddr.getType()));
     }
 
     void onDisconnect(NimBLEClient* client, int reason) override {
         (void)client;
         clearPasscode();
         clearDeferredConnParams();
-        logf("[BLE] Disconnected  : reason=%d (0x%03X: %s)",
-             reason, (unsigned)(reason & 0xFFF), disconnectReasonStr(reason));
+        BKH_LOGI(this, "[BLE] Disconnected  : reason=%d (0x%03X: %s)",
+                 reason, (unsigned)(reason & 0xFFF), disconnectReasonStr(reason));
 
         if (emitRelease.load(std::memory_order_acquire) && eventQueue) {
             for (size_t j = 0; j < sizeof(prevKeys); j++) {
@@ -709,7 +726,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         pScan->setInterval(100);    // 100 ms scan interval
         pScan->setWindow(80);       // 80 ms scan window (80% duty cycle)
         pScan->start(0, false, true);
-        logf("[BLE] PairingScan   : Active scan started (timeout=%lums)", (unsigned long)timeoutMs);
+        BKH_LOGI(this, "[BLE] PairingScan   : Active scan started (timeout=%lums)", (unsigned long)timeoutMs);
     }
 
     bool connectToTarget(const NimBLEAddress& addr, bool fromPairingScan) {
@@ -722,7 +739,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
 
         bool alreadyBonded = isPeerBonded(addr);
         if (fromPairingScan && alreadyBonded) {
-            logf("[BLE] Clearing existing bond for %s before re-pairing", addr.toString().c_str());
+            BKH_LOGI(this, "[BLE] Clearing existing bond for %s before re-pairing", addr.toString().c_str());
             NimBLEDevice::deleteBond(addr);
             NimBLEDevice::deleteBond(toBaseAddress(addr));
             removePeerNameFromNvs(addr);
@@ -730,12 +747,12 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         }
         peerWasBondedBeforeConn.store(alreadyBonded, std::memory_order_release);
 
-        logf("[BLE] Target Found  : name=\"%s\" addr=%s (%s) RSSI=%ddBm mode=%s",
-             candidateName[0] ? candidateName : "(none)",
-             addr.toString().c_str(),
-             addrTypeStr(addr.getType()),
-             candidateRssi,
-             fromPairingScan ? "PairingScan" : "Reconnect");
+        BKH_LOGI(this, "[BLE] Target Found  : name=\"%s\" addr=%s (%s) RSSI=%ddBm mode=%s",
+                 candidateName[0] ? candidateName : "(none)",
+                 addr.toString().c_str(),
+                 addrTypeStr(addr.getType()),
+                 candidateRssi,
+                 fromPairingScan ? "PairingScan" : "Reconnect");
 
         if (!pClient) {
             pClient = NimBLEDevice::createClient();
@@ -749,7 +766,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         sessionActive.store(true, std::memory_order_release);
         bool connected = pClient->connect(addr);
         if (!connected && addr.getType() >= 2) {
-            logf("[BLE] Retrying connect() with base address...");
+            BKH_LOGI(this, "[BLE] Retrying connect() with base address...");
             disconnectedFlag.store(false, std::memory_order_release);
             sessionActive.store(true, std::memory_order_release);
             connected = pClient->connect(toBaseAddress(addr));
@@ -758,7 +775,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             sessionActive.store(false, std::memory_order_release);
             clearPasscode();
             clearDeferredConnParams();
-            logf("[BLE] connect() failed");
+            BKH_LOGI(this, "[BLE] connect() failed");
             if (!unpairRequested.load(std::memory_order_acquire) &&
                 !pairRequested.load(std::memory_order_acquire)) {
                 lastError.store(Error::ConnectFailed, std::memory_order_release);
@@ -769,11 +786,11 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         uint32_t linkUpMs = nowMs();
         if (isDebugEnabled()) {
             NimBLEConnInfo info = pClient->getConnInfo();
-            logf("[BLE] Link Up       : MTU=%u, Interval=%.2fms, Latency=%u, Timeout=%ums",
-                 (unsigned)pClient->getMTU(),
-                 info.getConnInterval() * 1.25f,
-                 (unsigned)info.getConnLatency(),
-                 (unsigned)(info.getConnTimeout() * 10));
+            BKH_LOGI(this, "[BLE] Link Up       : MTU=%u, Interval=%.2fms, Latency=%u, Timeout=%ums",
+                     (unsigned)pClient->getMTU(),
+                     info.getConnInterval() * 1.25f,
+                     (unsigned)info.getConnLatency(),
+                     (unsigned)(info.getConnTimeout() * 10));
         }
 
         // Verify HID service (0x1812) exists before initiating pairing/encryption
@@ -781,7 +798,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         if (!pHidSvc) {
             clearPasscode();
             clearDeferredConnParams();
-            logf("[HID] Service 0x1812 not found; disconnecting");
+            BKH_LOGI(this, "[HID] Service 0x1812 not found; disconnecting");
             lastError.store(Error::NoHidService, std::memory_order_release);
             disconnectConnectedLink();
             return false;
@@ -789,15 +806,15 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
 
         // Encrypt and bond after confirming it is an HID device
         bool usePasscode = passcodePairing.load(std::memory_order_acquire);
-        logf("[SMP] Requesting encryption (Host IO=%s, MITM=%d, PreBonded=%d)...",
-             usePasscode ? "DisplayOnly" : "NoInputNoOutput",
-             usePasscode ? 1 : 0,
-             alreadyBonded ? 1 : 0);
+        BKH_LOGI(this, "[SMP] Requesting encryption (Host IO=%s, MITM=%d, PreBonded=%d)...",
+                 usePasscode ? "DisplayOnly" : "NoInputNoOutput",
+                 usePasscode ? 1 : 0,
+                 alreadyBonded ? 1 : 0);
 
         if (!pClient->secureConnection()) {
             clearPasscode();
             clearDeferredConnParams();
-            logf("[SMP] secureConnection() failed or canceled");
+            BKH_LOGI(this, "[SMP] secureConnection() failed or canceled");
             if (!unpairRequested.load(std::memory_order_acquire) &&
                 !pairRequested.load(std::memory_order_acquire)) {
                 lastError.store(Error::AuthFailed, std::memory_order_release);
@@ -839,7 +856,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
                 }
             }
         }
-        logf("[BLE] Device Name   : \"%s\" (source=%s)", peerName, nameSrc);
+        BKH_LOGI(this, "[BLE] Device Name   : \"%s\" (source=%s)", peerName, nameSrc);
 
         auto notifyCb = [this](NimBLERemoteCharacteristic* pChr, uint8_t* pData, size_t len, bool isNotify) {
             (void)isNotify;
@@ -864,8 +881,8 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             auto mapVal = pMap->readValue();
             size_t mapLen = mapVal.size();
             const uint8_t* mapBytes = reinterpret_cast<const uint8_t*>(mapVal.data());
-            logf("[HID] Report Map    : %u bytes (handle=0x%04X)",
-                 (unsigned)mapLen, pMap->getHandle());
+            BKH_LOGI(this, "[HID] Report Map    : %u bytes (handle=0x%04X)",
+                     (unsigned)mapLen, pMap->getHandle());
             if (wantDebug && mapLen > 0 && mapBytes) {
                 char hexLine[80];
                 for (size_t offset = 0; offset < mapLen; offset += 16) {
@@ -874,20 +891,20 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
                     for (size_t k = 0; k < chunk && pos < (int)sizeof(hexLine) - 4; k++) {
                         pos += snprintf(hexLine + pos, sizeof(hexLine) - pos, " %02X", mapBytes[offset + k]);
                     }
-                    logf("%s", hexLine);
+                    BKH_LOGI(this, "%s", hexLine);
                 }
             }
             if (mapLen > 0 && mapBytes) {
                 consumerBitmap = parseConsumerBitmapFromReportMap(mapBytes, mapLen);
                 if (consumerBitmap.reportId >= 0 && consumerBitmap.byteLen > 0) {
-                    logf("[HID] Consumer Map  : Bitmap on Report ID=%d (%u bits mapped, %u bytes)",
-                         consumerBitmap.reportId,
-                         (unsigned)consumerBitmap.usageCount,
-                         (unsigned)consumerBitmap.byteLen);
+                    BKH_LOGI(this, "[HID] Consumer Map  : Bitmap on Report ID=%d (%u bits mapped, %u bytes)",
+                             consumerBitmap.reportId,
+                             (unsigned)consumerBitmap.usageCount,
+                             (unsigned)consumerBitmap.byteLen);
                 }
             }
         } else {
-            logf("[HID] Report Map    : not readable");
+            BKH_LOGI(this, "[HID] Report Map    : not readable");
         }
 
         // 2. Set Protocol Mode to Report Mode (0x01)
@@ -897,15 +914,15 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             bool ok = pProto->writeValue(&reportMode, 1, !pProto->canWriteNoResponse());
             if (wantDebug) {
                 NimBLEConnInfo pInfo = pClient->getConnInfo();
-                logf("[HID] Protocol Mode : Report Mode (0x01) -> %s (t=+%lums, Interval=%.2fms, Latency=%u)",
-                     ok ? "OK" : "FAILED",
-                     (unsigned long)(nowMs() - linkUpMs),
-                     pInfo.getConnInterval() * 1.25f,
-                     (unsigned)pInfo.getConnLatency());
+                BKH_LOGI(this, "[HID] Protocol Mode : Report Mode (0x01) -> %s (t=+%lums, Interval=%.2fms, Latency=%u)",
+                         ok ? "OK" : "FAILED",
+                         (unsigned long)(nowMs() - linkUpMs),
+                         pInfo.getConnInterval() * 1.25f,
+                         (unsigned)pInfo.getConnLatency());
             }
         } else {
-            logf("[HID] Protocol Mode : 0x2A4E not present (t=+%lums)",
-                 (unsigned long)(nowMs() - linkUpMs));
+            BKH_LOGI(this, "[HID] Protocol Mode : 0x2A4E not present (t=+%lums)",
+                     (unsigned long)(nowMs() - linkUpMs));
         }
 
         // 3. Inspect and subscribe to Notify-capable Input Reports (0x2A4D)
@@ -952,21 +969,21 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
                 }
                 if (wantDebug) {
                     if (repId >= 0) {
-                        logf("[HID] Char 0x2A4D   : handle=0x%04X [%s] Ref(0x2908): ID=%d Type=%s(%d) -> %s",
-                             pChr->getHandle(), props, repId, reportTypeStr(repType), repType,
-                             subOk ? "Subscribed" : "Subscribe FAILED");
+                        BKH_LOGI(this, "[HID] Char 0x2A4D   : handle=0x%04X [%s] Ref(0x2908): ID=%d Type=%s(%d) -> %s",
+                                 pChr->getHandle(), props, repId, reportTypeStr(repType), repType,
+                                 subOk ? "Subscribed" : "Subscribe FAILED");
                     } else {
-                        logf("[HID] Char 0x2A4D   : handle=0x%04X [%s] Ref(0x2908): none -> %s",
-                             pChr->getHandle(), props, subOk ? "Subscribed" : "Subscribe FAILED");
+                        BKH_LOGI(this, "[HID] Char 0x2A4D   : handle=0x%04X [%s] Ref(0x2908): none -> %s",
+                                 pChr->getHandle(), props, subOk ? "Subscribed" : "Subscribe FAILED");
                     }
                 }
             } else if (wantDebug) {
                 if (repId >= 0) {
-                    logf("[HID] Char 0x2A4D   : handle=0x%04X [%s] Ref(0x2908): ID=%d Type=%s(%d)",
-                         pChr->getHandle(), props, repId, reportTypeStr(repType), repType);
+                    BKH_LOGI(this, "[HID] Char 0x2A4D   : handle=0x%04X [%s] Ref(0x2908): ID=%d Type=%s(%d)",
+                             pChr->getHandle(), props, repId, reportTypeStr(repType), repType);
                 } else {
-                    logf("[HID] Char 0x2A4D   : handle=0x%04X [%s] Ref(0x2908): none",
-                         pChr->getHandle(), props);
+                    BKH_LOGI(this, "[HID] Char 0x2A4D   : handle=0x%04X [%s] Ref(0x2908): none",
+                             pChr->getHandle(), props);
                 }
             }
         }
@@ -977,8 +994,8 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             if (pBootIn && pBootIn->canNotify()) {
                 if (pBootIn->subscribe(true, notifyCb)) {
                     subscribedCount++;
-                    logf("[HID] Fallback      : Subscribed to Boot Keyboard Input (0x2A22, handle=0x%04X)",
-                         pBootIn->getHandle());
+                    BKH_LOGI(this, "[HID] Fallback      : Subscribed to Boot Keyboard Input (0x2A22, handle=0x%04X)",
+                             pBootIn->getHandle());
                 }
             }
         }
@@ -989,14 +1006,14 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         }
         if (wantDebug) {
             NimBLEConnInfo endInfo = pClient->getConnInfo();
-            logf("[HID] Summary       : Subscribed=%d, BootLedOut(0x2A32)=%s (t=+%lums)",
-                 subscribedCount,
-                 pLedOutChar ? "found" : "none",
-                 (unsigned long)(nowMs() - linkUpMs));
-            logf("[BLE] Link After HID: Interval=%.2fms, Latency=%u, Timeout=%ums",
-                 endInfo.getConnInterval() * 1.25f,
-                 (unsigned)endInfo.getConnLatency(),
-                 (unsigned)(endInfo.getConnTimeout() * 10));
+            BKH_LOGI(this, "[HID] Summary       : Subscribed=%d, BootLedOut(0x2A32)=%s (t=+%lums)",
+                     subscribedCount,
+                     pLedOutChar ? "found" : "none",
+                     (unsigned long)(nowMs() - linkUpMs));
+            BKH_LOGI(this, "[BLE] Link After HID: Interval=%.2fms, Latency=%u, Timeout=%ums",
+                     endInfo.getConnInterval() * 1.25f,
+                     (unsigned)endInfo.getConnLatency(),
+                     (unsigned)(endInfo.getConnTimeout() * 10));
         }
 
         // 5. Disconnect and fail if no characteristics were subscribed
@@ -1025,12 +1042,12 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             uint16_t lat     = deferredLatency.load(std::memory_order_relaxed);
             uint16_t tout    = deferredTimeout.load(std::memory_order_relaxed);
             bool updOk = pClient->updateConnParams(minItvl, maxItvl, lat, tout);
-            logf("[BLE] ConnParams    : Restored Interval=%.2f..%.2fms, Latency=%u, Timeout=%ums -> %s",
-                 minItvl * 1.25f,
-                 maxItvl * 1.25f,
-                 (unsigned)lat,
-                 (unsigned)(tout * 10),
-                 updOk ? "Requested" : "FAILED");
+            BKH_LOGI(this, "[BLE] ConnParams    : Restored Interval=%.2f..%.2fms, Latency=%u, Timeout=%ums -> %s",
+                     minItvl * 1.25f,
+                     maxItvl * 1.25f,
+                     (unsigned)lat,
+                     (unsigned)(tout * 10),
+                     updOk ? "Requested" : "FAILED");
         }
 
         NimBLEAddress idAddr = pClient->getConnInfo().getIdAddress();
@@ -1051,7 +1068,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             connectedIdAddrStr[0] = '\0';
         }
 
-        logf("[BLE] Ready         : Connected to \"%s\" [%s]", peerName, connectedAddrStr);
+        BKH_LOGI(this, "[BLE] Ready         : Connected to \"%s\" [%s]", peerName, connectedAddrStr);
         lastError.store(Error::None, std::memory_order_release);
         pairingMode = false;
         setState(State::Connected);
@@ -1191,7 +1208,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
                 if (key == 0x53) {
                     bool nextNum = !numLock.load(std::memory_order_acquire);
                     numLock.store(nextNum, std::memory_order_release);
-                    logf("[HID] NumLock       : toggled -> %s", nextNum ? "ON" : "OFF");
+                    BKH_LOGI(this, "[HID] NumLock       : toggled -> %s", nextNum ? "ON" : "OFF");
                 }
                 KeyEvent ev = decodeKey(modifier, key);
                 xQueueSend(eventQueue, &ev, 0);
@@ -1235,12 +1252,12 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
 
             // 1. Handle unpair all request
             if (self->unpairRequested.exchange(false, std::memory_order_acq_rel)) {
-                self->logf("[BLE] Unpairing all saved keyboards...");
+                BKH_LOGI(self, "[BLE] Unpairing all saved keyboards...");
                 self->stopScan();
                 self->disconnectConnectedLink();
                 int removed = deleteManagedBonds();
                 clearAllPeerNamesInNvs();
-                self->logf("[BLE] Unpaired %d managed keyboard bond(s)", removed);
+                BKH_LOGI(self, "[BLE] Unpaired %d managed keyboard bond(s)", removed);
                 self->peerName[0] = '\0';
                 self->connectedAddrStr[0] = '\0';
                 self->connectedIdAddrStr[0] = '\0';
@@ -1305,7 +1322,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             if (self->state.load(std::memory_order_acquire) == State::PairingScan) {
                 TickType_t deadline = self->pairingDeadlineTick.load(std::memory_order_acquire);
                 if ((int32_t)(xTaskGetTickCount() - deadline) >= 0) {
-                    self->logf("[BLE] PairingScan timed out");
+                    BKH_LOGI(self, "[BLE] PairingScan timed out");
                     self->stopScan();
                     self->lastError.store(Error::PairingTimeout, std::memory_order_release);
                     self->enterDefaultStandby();
@@ -1343,22 +1360,22 @@ void BleKbdHost::begin(const char* hostName, bool initBleStack) {
                                purgedBonds)) {
         ESP_LOGI(TAG, "NVS ledger initialized/reset: \"%s\" -> \"%s\" (purged %d bonds)",
                  storedSig[0] ? storedSig : "(none)", expectedSig, purgedBonds);
-        impl_->logf("[NVS] Initialized/reset ledger: \"%s\" -> \"%s\" (purged %d bonds)",
-                    storedSig[0] ? storedSig : "(none)", expectedSig, purgedBonds);
+        impl_->invokeDebugCallback("[NVS] Initialized/reset ledger: \"%s\" -> \"%s\" (purged %d bonds)",
+                                   storedSig[0] ? storedSig : "(none)", expectedSig, purgedBonds);
     } else {
         int managedNow = countManagedBonds();
         ESP_LOGI(TAG, "NVS ledger reused (sig=\"%s\", managedBonds=%d)",
                  expectedSig, managedNow);
-        impl_->logf("[NVS] Reused existing ledger (sig=\"%s\", managedBonds=%d)",
-                    expectedSig, managedNow);
+        impl_->invokeDebugCallback("[NVS] Reused existing ledger (sig=\"%s\", managedBonds=%d)",
+                                   expectedSig, managedNow);
     }
-    
-    impl_->logf("[BLE] Host Security : initStack=%d, IO=%s, Bond=1, MITM=%d, SC=1, SavedBonds=%d (Total=%d)",
-                initBleStack ? 1 : 0,
-                usePasscode ? "DisplayOnly" : "NoInputNoOutput",
-                usePasscode ? 1 : 0,
-                countManagedBonds(),
-                NimBLEDevice::getNumBonds());
+
+    BKH_LOGI(impl_, "[BLE] Host Security : initStack=%d, IO=%s, Bond=1, MITM=%d, SC=1, SavedBonds=%d (Total=%d)",
+             initBleStack ? 1 : 0,
+             usePasscode ? "DisplayOnly" : "NoInputNoOutput",
+             usePasscode ? 1 : 0,
+             countManagedBonds(),
+             NimBLEDevice::getNumBonds());
 
     // Pre-create reusable BLE client instance before workerTask starts
     impl_->pClient = NimBLEDevice::createClient();
@@ -1383,17 +1400,17 @@ void BleKbdHost::startPairing(uint32_t timeoutMs) {
     if (!impl_->started) return;
     State cur = getState();
     if (cur == State::PairingScan || cur == State::Connecting) {
-        impl_->logf("[BLE] startPairing() ignored while in %s", stateStr(cur));
+        BKH_LOGI(impl_, "[BLE] startPairing() ignored while in %s", stateStr(cur));
         return;
     }
     if (impl_->commandInProgress.exchange(true, std::memory_order_acq_rel)) {
-        impl_->logf("[BLE] startPairing() ignored (request already in progress)");
+        BKH_LOGI(impl_, "[BLE] startPairing() ignored (request already in progress)");
         return;
     }
     cur = getState();
     if (cur == State::PairingScan || cur == State::Connecting) {
         impl_->commandInProgress.store(false, std::memory_order_release);
-        impl_->logf("[BLE] startPairing() ignored while in %s", stateStr(cur));
+        BKH_LOGI(impl_, "[BLE] startPairing() ignored while in %s", stateStr(cur));
         return;
     }
     impl_->pairingReqTimeoutMs.store(timeoutMs, std::memory_order_release);
@@ -1403,24 +1420,24 @@ void BleKbdHost::startPairing(uint32_t timeoutMs) {
 
 void BleKbdHost::cancelPairing() {
     ESP_LOGW(TAG, "cancelPairing() is deprecated and has no effect.");
-    impl_->logf("[WARN] cancelPairing() is deprecated and has no effect.");
+    impl_->invokeDebugCallback("[WARN] cancelPairing() is deprecated and has no effect.");
 }
 
 void BleKbdHost::requestUnpair() {
     if (!impl_->started) return;
     State cur = getState();
     if (cur != State::WaitingReconnect && cur != State::Connected) {
-        impl_->logf("[BLE] requestUnpair() ignored while in %s", stateStr(cur));
+        BKH_LOGI(impl_, "[BLE] requestUnpair() ignored while in %s", stateStr(cur));
         return;
     }
     if (impl_->commandInProgress.exchange(true, std::memory_order_acq_rel)) {
-        impl_->logf("[BLE] requestUnpair() ignored (request already in progress)");
+        BKH_LOGI(impl_, "[BLE] requestUnpair() ignored (request already in progress)");
         return;
     }
     cur = getState();
     if (cur != State::WaitingReconnect && cur != State::Connected) {
         impl_->commandInProgress.store(false, std::memory_order_release);
-        impl_->logf("[BLE] requestUnpair() ignored while in %s", stateStr(cur));
+        BKH_LOGI(impl_, "[BLE] requestUnpair() ignored while in %s", stateStr(cur));
         return;
     }
     impl_->unpairRequested.store(true, std::memory_order_release);
@@ -1550,3 +1567,6 @@ void BleKbdHost::setRawReportCallback(RawReportCallback cb) {
 void BleKbdHost::setDebugLogCallback(DebugLogCallback cb) {
     impl_->debugCallback.store(cb, std::memory_order_release);
 }
+
+#undef BKH_LOGW
+#undef BKH_LOGI

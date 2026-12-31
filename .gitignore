@@ -3,6 +3,7 @@ Thumbs.db
 .vscode/
 .pio/
 .venv/
+.bkh/
 .vale/styles/Microsoft/
 site/
 BleKbdHost-*.tar.gz
@@ -10,3 +11,4 @@ dist/
 build/
 site-zensical/
 .obsidian/
+logs/

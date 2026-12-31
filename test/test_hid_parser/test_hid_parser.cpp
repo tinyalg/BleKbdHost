@@ -1,3 +1,28 @@
+// Regression and branch-coverage tests for blekbd::internal (BleKbdHid).
+// Run with: pio test -e native
+//
+// Test Design & Guidelines for Adding New Cases:
+// 1. Primary target: `parseConsumerBitmapFromReportMap()`, which uses lightweight
+//    heuristics (flat tag scan without Push/Pop stack, single bitmap Report ID)
+//    tailored to commercial BLE keyboards rather than a full HID descriptor tree.
+// 2. Real-device fixtures (`test_real_device_*`):
+//    - Back every `MAP_*` array with a real capture log under `test/fixtures/*.log`
+//      collected via `examples/M5Core2_KeyInspector` (see `test/fixtures/HID_CAPTURE_GUIDE.md`).
+//    - Add a new device when it introduces a distinct Report Map structure (e.g., new
+//      padding/offset layout, hybrid Array+Bitmap, vendor page interleaving, or a parser bug),
+//      not merely because the model name differs.
+//    - Cross-check parsed `usages[bit]` indices against actual `[RAW]` notification payloads
+//      in the log whenever the keyboard has physical media keys.
+// 3. Synthetic cases (`test_synthetic_*`):
+//    - Reserve synthetic byte sequences for parser branches and boundary guards not
+//      exercised by captured hardware (e.g., Usage Min/Max ranges, 32-bit cap, Long Items,
+//      truncated/malformed descriptors).
+// 4. What NOT to add:
+//    - Do NOT duplicate static lookup tables (`KEYMAP_*`, `JIS_KEYMAP_*`, or `switch`
+//      label dictionaries) as exhaustive 1-to-1 assertions. For `decodeKey()` /
+//      `decodeConsumer()`, test only combinational branch rules (layout switching,
+//      Shift/NumLock modifiers, JIS-specific keys, and key-release clearing).
+
 #include <unity.h>
 #include "internal/BleKbdHid.h"
 
@@ -86,6 +111,28 @@ const uint8_t MAP_BUFFALO_BT5[] = {
 };
 static_assert(sizeof(MAP_BUFFALO_BT5) == 305, "BUFFALO Report Map size mismatch");
 
+// 1. 無名 namespace 内（MAP_BUFFALO_BT5 の直後など）に追加
+// Captured from ELECOM "Key Paletto" (165 bytes, no physical media keys):
+// - Report ID 1: 8-byte keyboard input
+// - Report ID 2: 16-bit Array Consumer Control (sets hasArrayConsumer = true)
+// - Report ID 3: System Control bitmap
+// - Report ID 4: Hybrid 1-byte report: 3-bit Const padding + 1-bit Consumer (0x00B8 Eject at bit 3)
+//                + 1-bit non-Consumer page (06 FF 00 -> 0x00FF) + 3-bit Const padding
+const uint8_t MAP_ELECOM_KEY_PALETTO[] = {
+    0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x85, 0x01, 0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00,
+    0x25, 0x01, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02, 0x95, 0x01, 0x75, 0x08, 0x81, 0x01, 0x95, 0x05,
+    0x75, 0x01, 0x05, 0x08, 0x19, 0x01, 0x29, 0x05, 0x91, 0x02, 0x95, 0x01, 0x75, 0x03, 0x91, 0x01,
+    0x95, 0x06, 0x75, 0x08, 0x15, 0x00, 0x26, 0x94, 0x00, 0x05, 0x07, 0x19, 0x00, 0x2A, 0x94, 0x00,
+    0x81, 0x00, 0xC0, 0x05, 0x0C, 0x09, 0x01, 0xA1, 0x01, 0x85, 0x02, 0x19, 0x01, 0x2A, 0xFF, 0x03,
+    0x15, 0x01, 0x26, 0xFF, 0x03, 0x95, 0x01, 0x75, 0x10, 0x81, 0x00, 0xC0, 0x05, 0x01, 0x09, 0x80,
+    0xA1, 0x01, 0x85, 0x03, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x03, 0x09, 0x81, 0x09, 0x82,
+    0x09, 0x83, 0x81, 0x02, 0x95, 0x01, 0x75, 0x05, 0x81, 0x03, 0xC0, 0x05, 0x0C, 0x09, 0x01, 0xA1,
+    0x01, 0x85, 0x04, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x03, 0x81, 0x01, 0x75, 0x01, 0x95,
+    0x01, 0x05, 0x0C, 0x09, 0xB8, 0x81, 0x02, 0x06, 0xFF, 0x00, 0x09, 0x03, 0x81, 0x02, 0x75, 0x01,
+    0x95, 0x03, 0x81, 0x01, 0xC0
+};
+static_assert(sizeof(MAP_ELECOM_KEY_PALETTO) == 165, "ELECOM Key Paletto Report Map size mismatch");
+
 } // namespace
 
 void test_real_device_logi_k250_bitmap() {
@@ -125,6 +172,21 @@ void test_real_device_buffalo_12bit_array_and_const_ignored() {
     TEST_ASSERT_EQUAL_UINT32(0, info.byteLen);
     TEST_ASSERT_EQUAL_UINT32(0, info.usageCount);
     TEST_ASSERT_TRUE(info.hasArrayConsumer);
+}
+
+void test_real_device_elecom_key_paletto_hybrid_and_leading_padding() {
+    ConsumerBitmapInfo info =
+        parseConsumerBitmapFromReportMap(MAP_ELECOM_KEY_PALETTO, sizeof(MAP_ELECOM_KEY_PALETTO));
+
+    TEST_ASSERT_EQUAL_INT(4, info.reportId);
+    TEST_ASSERT_EQUAL_UINT32(1, info.byteLen);      // 3 const + 1 consumer + 1 vendor + 3 const = 8 bits
+    TEST_ASSERT_EQUAL_UINT32(4, info.usageCount);   // Bits 0..2 unmapped (0), bit 3 = Eject (0x00B8)
+    TEST_ASSERT_TRUE(info.hasArrayConsumer);        // Report ID 2 also declares 16-bit Array Consumer
+    TEST_ASSERT_EQUAL_HEX16(0x0000, info.usages[0]);
+    TEST_ASSERT_EQUAL_HEX16(0x0000, info.usages[1]);
+    TEST_ASSERT_EQUAL_HEX16(0x0000, info.usages[2]);
+    TEST_ASSERT_EQUAL_HEX16(0x00B8, info.usages[3]);
+    TEST_ASSERT_EQUAL_HEX16(0x0000, info.usages[4]); // Non-Consumer (0x00FF) bit must not pollute consumer usages
 }
 
 void test_synthetic_usage_range_and_32bit_cap() {
@@ -239,6 +301,7 @@ int main() {
     RUN_TEST(test_real_device_logi_k250_bitmap);
     RUN_TEST(test_real_device_threeppy_array_and_mouse_rel_ignored);
     RUN_TEST(test_real_device_buffalo_12bit_array_and_const_ignored);
+    RUN_TEST(test_real_device_elecom_key_paletto_hybrid_and_leading_padding);
     RUN_TEST(test_synthetic_usage_range_and_32bit_cap);
     RUN_TEST(test_synthetic_long_item_and_malformed_bounds);
     RUN_TEST(test_key_and_consumer_branch_rules);

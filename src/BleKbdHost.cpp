@@ -27,12 +27,12 @@
 
 namespace {
     using blekbd::internal::ConnParamGate;
-    using blekbd::internal::ConsumerBitmapInfo;
+    using blekbd::internal::ConsumerReportInfo;
     using blekbd::internal::addrTypeStr;
     using blekbd::internal::disconnectReasonStr;
     using blekbd::internal::extractConsumerArrayUsages;
     using blekbd::internal::kMaxConsumerArrayItems;
-    using blekbd::internal::parseConsumerBitmapFromReportMap;
+    using blekbd::internal::parseConsumerReportMap;
     using blekbd::internal::reportTypeStr;
 
     const NimBLEUUID UUID_GAP_SERVICE((uint16_t)0x1800);
@@ -383,7 +383,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
     uint16_t prevConsumer[kMaxConsumerArrayItems] = {0}; // Active Consumer usages (array mode)
     uint32_t prevConsumerBitmap = 0; // Tracks active Consumer Control bits (bitmap mode)
 
-    ConsumerBitmapInfo consumerBitmap{};
+    ConsumerReportInfo consumerReport{};
     uint16_t consumerBitmapHandle = 0;
     uint16_t consumerArrayHandle = 0;
 
@@ -644,9 +644,9 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
                 }
             }
             if (prevConsumerBitmap != 0) {
-                for (size_t bit = 0; bit < consumerBitmap.usageCount && bit < 32; bit++) {
-                    if ((prevConsumerBitmap & (1UL << bit)) != 0 && consumerBitmap.usages[bit] != 0) {
-                        KeyEvent rel = makeConsumerRelease(consumerBitmap.usages[bit]);
+                for (size_t bit = 0; bit < consumerReport.usageCount && bit < 32; bit++) {
+                    if ((prevConsumerBitmap & (1UL << bit)) != 0 && consumerReport.usages[bit] != 0) {
+                        KeyEvent rel = makeConsumerRelease(consumerReport.usages[bit]);
                         xQueueSend(eventQueue, &rel, 0);
                     }
                 }
@@ -860,12 +860,12 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         memset(prevKeys, 0, sizeof(prevKeys));
         memset(prevConsumer, 0, sizeof(prevConsumer));
         prevConsumerBitmap = 0;
-        consumerBitmap = ConsumerBitmapInfo{};
+        consumerReport = ConsumerReportInfo{};
         consumerBitmapHandle = 0;
         consumerArrayHandle = 0;
         xQueueReset(eventQueue);
 
-        // 1. Read Report Map (0x2A4B) once like macOS/Windows and parse Consumer bitmap layout
+        // 1. Read Report Map (0x2A4B) once like macOS/Windows and parse Consumer report layout
         NimBLERemoteCharacteristic* pMap = pHidSvc->getCharacteristic(UUID_REPORT_MAP);
         if (pMap && pMap->canRead()) {
             auto mapVal = pMap->readValue();
@@ -885,19 +885,19 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
                 }
             }
             if (mapLen > 0 && mapBytes) {
-                consumerBitmap = parseConsumerBitmapFromReportMap(mapBytes, mapLen);
-                if (consumerBitmap.reportId >= 0 && consumerBitmap.byteLen > 0) {
+                consumerReport = parseConsumerReportMap(mapBytes, mapLen);
+                if (consumerReport.reportId >= 0 && consumerReport.byteLen > 0) {
                     BKH_LOGI(this, "[HID] Consumer Map  : Bitmap on Report ID=%d (%u bits mapped, %u bytes)",
-                             consumerBitmap.reportId,
-                             (unsigned)consumerBitmap.usageCount,
-                             (unsigned)consumerBitmap.byteLen);
+                             consumerReport.reportId,
+                             (unsigned)consumerReport.usageCount,
+                             (unsigned)consumerReport.byteLen);
                 }
-                if (consumerBitmap.arrayReportId >= 0 && consumerBitmap.arrayByteLen > 0) {
+                if (consumerReport.arrayReportId >= 0 && consumerReport.arrayByteLen > 0) {
                     BKH_LOGI(this, "[HID] Consumer Map  : Array on Report ID=%d (%u x %u-bit, %u bytes)",
-                             consumerBitmap.arrayReportId,
-                             (unsigned)consumerBitmap.arrayReportCount,
-                             (unsigned)consumerBitmap.arrayReportSize,
-                             (unsigned)consumerBitmap.arrayByteLen);
+                             consumerReport.arrayReportId,
+                             (unsigned)consumerReport.arrayReportCount,
+                             (unsigned)consumerReport.arrayReportSize,
+                             (unsigned)consumerReport.arrayByteLen);
                 }
             }
         } else {
@@ -923,8 +923,8 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         }
 
         // 3. Inspect and subscribe to Notify-capable Input Reports (0x2A4D)
-        const bool needBitmapRef = (consumerBitmap.reportId >= 0 && consumerBitmap.byteLen > 0);
-        const bool needArrayRef  = (consumerBitmap.arrayReportId >= 0 && consumerBitmap.arrayByteLen > 0);
+        const bool needBitmapRef = (consumerReport.reportId >= 0 && consumerReport.byteLen > 0);
+        const bool needArrayRef  = (consumerReport.arrayReportId >= 0 && consumerReport.arrayByteLen > 0);
         const auto& chars = pHidSvc->getCharacteristics(true);
         for (auto* pChr : chars) {
             if (!pChr->getUUID().equals(UUID_HID_REPORT)) continue;
@@ -957,10 +957,10 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             }
 
             if (pChr->canNotify()) {
-                if (needBitmapRef && repType == 1 && repId == consumerBitmap.reportId) {
+                if (needBitmapRef && repType == 1 && repId == consumerReport.reportId) {
                     consumerBitmapHandle = pChr->getHandle();
                 }
-                if (needArrayRef && repType == 1 && repId == consumerBitmap.arrayReportId) {
+                if (needArrayRef && repType == 1 && repId == consumerReport.arrayReportId) {
                     consumerArrayHandle = pChr->getHandle();
                 }
 
@@ -1084,10 +1084,10 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
 
         // Bitmap-encoded Consumer Control report (e.g., Logitech K250 Report ID=5)
         bool isBitmapConsumer = false;
-        if (consumerBitmap.byteLen > 0 && consumerBitmap.byteLen <= 4 && length == consumerBitmap.byteLen) {
+        if (consumerReport.byteLen > 0 && consumerReport.byteLen <= 4 && length == consumerReport.byteLen) {
             if (consumerBitmapHandle != 0) {
                 isBitmapConsumer = (handle == consumerBitmapHandle);
-            } else if (!consumerBitmap.hasArrayConsumer) {
+            } else if (!consumerReport.hasArrayConsumer) {
                 isBitmapConsumer = true;
             }
         }
@@ -1099,18 +1099,18 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             if (mask != prevConsumerBitmap) {
                 uint32_t prev = prevConsumerBitmap;
                 if (wantRelease) {
-                    for (size_t bit = 0; bit < consumerBitmap.usageCount && bit < 32; bit++) {
+                    for (size_t bit = 0; bit < consumerReport.usageCount && bit < 32; bit++) {
                         uint32_t flag = (1UL << bit);
-                        if ((prev & flag) != 0 && (mask & flag) == 0 && consumerBitmap.usages[bit] != 0) {
-                            KeyEvent rel = makeConsumerRelease(consumerBitmap.usages[bit]);
+                        if ((prev & flag) != 0 && (mask & flag) == 0 && consumerReport.usages[bit] != 0) {
+                            KeyEvent rel = makeConsumerRelease(consumerReport.usages[bit]);
                             xQueueSend(eventQueue, &rel, 0);
                         }
                     }
                 }
-                for (size_t bit = 0; bit < consumerBitmap.usageCount && bit < 32; bit++) {
+                for (size_t bit = 0; bit < consumerReport.usageCount && bit < 32; bit++) {
                     uint32_t flag = (1UL << bit);
-                    if ((prev & flag) == 0 && (mask & flag) != 0 && consumerBitmap.usages[bit] != 0) {
-                        KeyEvent ev = decodeConsumer(consumerBitmap.usages[bit]);
+                    if ((prev & flag) == 0 && (mask & flag) != 0 && consumerReport.usages[bit] != 0) {
+                        KeyEvent ev = decodeConsumer(consumerReport.usages[bit]);
                         xQueueSend(eventQueue, &ev, 0);
                     }
                 }
@@ -1123,11 +1123,11 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         bool isArrayConsumer = false;
         if (consumerArrayHandle != 0) {
             if (handle == consumerArrayHandle) {
-                if (length < consumerBitmap.arrayByteLen) return;
+                if (length < consumerReport.arrayByteLen) return;
                 isArrayConsumer = true;
             }
-        } else if (consumerBitmap.arrayByteLen > 0) {
-            if (length == consumerBitmap.arrayByteLen &&
+        } else if (consumerReport.arrayByteLen > 0) {
+            if (length == consumerReport.arrayByteLen &&
                 length != 7 && length != 8 && length != 11) {
                 isArrayConsumer = true;
             }
@@ -1138,8 +1138,8 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         if (isArrayConsumer) {
             uint16_t curUsages[kMaxConsumerArrayItems] = {0};
             size_t usageSlots = 0;
-            if (consumerBitmap.arrayReportCount > 0 && consumerBitmap.arrayReportSize > 0) {
-                usageSlots = extractConsumerArrayUsages(consumerBitmap, pData, length, curUsages);
+            if (consumerReport.arrayReportCount > 0 && consumerReport.arrayReportSize > 0) {
+                usageSlots = extractConsumerArrayUsages(consumerReport, pData, length, curUsages);
             } else if (length >= 2) {
                 curUsages[0] = static_cast<uint16_t>(pData[0]) |
                                (static_cast<uint16_t>(pData[1]) << 8);

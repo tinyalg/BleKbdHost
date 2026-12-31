@@ -49,8 +49,8 @@ using KeyEvent   = BleKbdHost::KeyEvent;
 using SpecialKey = BleKbdHost::SpecialKey;
 using Layout     = BleKbdHost::Layout;
 
-ConsumerBitmapInfo parseConsumerBitmapFromReportMap(const uint8_t* data, size_t len) {
-    ConsumerBitmapInfo out;
+ConsumerReportInfo parseConsumerReportMap(const uint8_t* data, size_t len) {
+    ConsumerReportInfo out;
     if (!data || len == 0) return out;
 
     uint32_t usagePage = 0;
@@ -202,7 +202,7 @@ ConsumerBitmapInfo parseConsumerBitmapFromReportMap(const uint8_t* data, size_t 
     return out;
 }
 
-size_t extractConsumerArrayUsages(const ConsumerBitmapInfo& info,
+size_t extractConsumerArrayUsages(const ConsumerReportInfo& info,
                                   const uint8_t* data,
                                   size_t len,
                                   uint16_t outUsages[kMaxConsumerArrayItems]) {

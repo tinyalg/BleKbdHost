@@ -1,0 +1,134 @@
+--- Switched Layout to JIS ---
+--- Switched Layout to US ---
+[BLE] Unpairing all saved keyboards...
+[BLE] Unpaired 1 managed keyboard bond(s)
+[BLE] PairingScan   : Active scan started (timeout=30000ms)
+[BLE] Target Found  : name="Keychron B1 Pro" addr=xx:xx:xx:xx:xx:xx (RANDOM) RSSI=-52dBm mode=PairingScan
+[BLE] Link Up       : MTU=247, Interval=50.00ms, Latency=0, Timeout=2560ms
+[SMP] Requesting encryption (Host IO=DisplayOnly, MITM=1, PreBonded=0)...
+[SMP] Auth Complete : Encrypted=1, Authenticated(MITM)=0, Bonded=1, KeySize=16
+[SMP] Effective Mode: Just Works Fallback (Peer=NoInputNoOutput, Unauthenticated)
+[SMP] Identity Addr : xx:xx:xx:xx:xx:xx (RANDOM)
+[BLE] Device Name   : "Keychron B1 Pro" (source=Advertised)
+[HID] Report Map    : 197 bytes (handle=0x0025)
+[HID]   Map[000]: 05 01 09 06 A1 01 85 01 05 07 19 E0 29 E7 15 00
+[HID]   Map[016]: 25 01 75 01 95 08 81 02 05 07 75 08 95 01 81 03
+[HID]   Map[032]: 75 01 95 05 05 08 19 01 29 05 91 02 75 03 95 01
+[HID]   Map[048]: 91 03 05 07 15 00 26 FF 00 19 00 29 FF 75 08 95
+[HID]   Map[064]: 06 81 00 C0 05 01 09 06 A1 01 85 05 05 07 19 E0
+[HID]   Map[080]: 29 E7 15 00 25 01 75 01 95 08 81 02 15 00 25 01
+[HID]   Map[096]: 19 00 29 6F 75 01 95 70 81 02 C0 05 0C 09 01 A1
+[HID]   Map[112]: 01 85 02 05 0C 15 00 26 FF 0F 19 00 2A FF 0F 75
+[HID]   Map[128]: 10 95 06 81 00 C0 05 01 09 02 A1 01 85 04 09 01
+[HID]   Map[144]: A1 00 05 09 19 01 29 08 15 00 25 01 75 01 95 08
+[HID]   Map[160]: 81 02 05 01 09 30 09 31 09 38 15 81 25 7F 75 08
+[HID]   Map[176]: 95 03 81 06 05 0C 0A 38 02 15 81 25 7F 75 08 95
+[HID]   Map[192]: 01 81 06 C0 C0
+[HID] Consumer Map  : Array on Report ID=2 (6 x 16-bit, 12 bytes)
+[HID] Protocol Mode : 0x2A4E not present (t=+1188ms)
+[HID] Char 0x2A4D   : handle=0x0027 [R N] Ref(0x2908): ID=1 Type=Input(1) -> Subscribed
+[HID] Char 0x2A4D   : handle=0x002B [R N] Ref(0x2908): ID=2 Type=Input(1) -> Subscribed
+[HID] Char 0x2A4D   : handle=0x002F [R N] Ref(0x2908): ID=4 Type=Input(1) -> Subscribed
+[HID] Char 0x2A4D   : handle=0x0033 [R N] Ref(0x2908): ID=5 Type=Input(1) -> Subscribed
+[HID] Char 0x2A4D   : handle=0x0037 [R W WNR] Ref(0x2908): ID=1 Type=Output(2)
+[HID] Summary       : Subscribed=4, BootLedOut(0x2A32)=none (t=+3588ms)
+[BLE] Link After HID: Interval=50.00ms, Latency=0, Timeout=2560ms
+[BLE] Ready         : Connected to "Keychron B1 Pro" [xx:xx:xx:xx:xx:xx]
+Layout | Source      | Mod    | Special        | ASCII
+[BLE] ConnParams Req: Interval=7.50..15.00ms, Latency=30, Timeout=4000ms -> Accepted
+[RAW] handle=0x0027 len= 8 data: 00 00 04 00 00 00 00 00
+US     | Key :0x04   | Mod:00 | Sp:None           | 0x61 (a)
+[RAW] handle=0x0027 len= 8 data: 00 00 00 00 00 00 00 00
+[RAW] handle=0x0027 len= 8 data: 02 00 00 00 00 00 00 00
+[RAW] handle=0x0027 len= 8 data: 02 00 04 00 00 00 00 00
+US     | Key :0x04   | Mod:02 | Sp:None           | 0x41 (A)
+[RAW] handle=0x0027 len= 8 data: 02 00 00 00 00 00 00 00
+[RAW] handle=0x0027 len= 8 data: 00 00 00 00 00 00 00 00
+[RAW] handle=0x0027 len= 8 data: 00 00 28 00 00 00 00 00
+US     | Key :0x28   | Mod:00 | Sp:Enter          | 0x0A ( )
+[RAW] handle=0x0027 len= 8 data: 00 00 00 00 00 00 00 00
+[RAW] handle=0x0027 len= 8 data: 00 00 1E 00 00 00 00 00
+US     | Key :0x1E   | Mod:00 | Sp:None           | 0x31 (1)
+[RAW] handle=0x0027 len= 8 data: 00 00 00 00 00 00 00 00
+[RAW] handle=0x002B len=12 data: E2 00 00 00 00 00 00 00 00 00 00 00
+US     | Cons:0x00E2 | Mod:-- | Sp:VolMute        | --
+[RAW] handle=0x002B len=12 data: 00 00 00 00 00 00 00 00 00 00 00 00
+[RAW] handle=0x0027 len= 8 data: 00 00 1F 00 00 00 00 00
+US     | Key :0x1F   | Mod:00 | Sp:None           | 0x32 (2)
+[RAW] handle=0x0027 len= 8 data: 00 00 00 00 00 00 00 00
+[RAW] handle=0x002B len=12 data: EA 00 00 00 00 00 00 00 00 00 00 00
+US     | Cons:0x00EA | Mod:-- | Sp:VolDown        | --
+[RAW] handle=0x002B len=12 data: 00 00 00 00 00 00 00 00 00 00 00 00
+[RAW] handle=0x0027 len= 8 data: 00 00 20 00 00 00 00 00
+US     | Key :0x20   | Mod:00 | Sp:None           | 0x33 (3)
+[RAW] handle=0x0027 len= 8 data: 00 00 00 00 00 00 00 00
+[RAW] handle=0x002B len=12 data: E9 00 00 00 00 00 00 00 00 00 00 00
+US     | Cons:0x00E9 | Mod:-- | Sp:VolUp          | --
+[RAW] handle=0x002B len=12 data: 00 00 00 00 00 00 00 00 00 00 00 00
+[RAW] handle=0x0027 len= 8 data: 00 00 21 00 00 00 00 00
+US     | Key :0x21   | Mod:00 | Sp:None           | 0x34 (4)
+[RAW] handle=0x0027 len= 8 data: 00 00 00 00 00 00 00 00
+[RAW] handle=0x002B len=12 data: CD 00 00 00 00 00 00 00 00 00 00 00
+US     | Cons:0x00CD | Mod:-- | Sp:PlayPause      | --
+[RAW] handle=0x002B len=12 data: 00 00 00 00 00 00 00 00 00 00 00 00
+[RAW] handle=0x0027 len= 8 data: 00 00 22 00 00 00 00 00
+US     | Key :0x22   | Mod:00 | Sp:None           | 0x35 (5)
+[RAW] handle=0x0027 len= 8 data: 00 00 00 00 00 00 00 00
+[RAW] handle=0x002B len=12 data: B5 00 00 00 00 00 00 00 00 00 00 00
+US     | Cons:0x00B5 | Mod:-- | Sp:MediaNext      | --
+[RAW] handle=0x002B len=12 data: 00 00 00 00 00 00 00 00 00 00 00 00
+[RAW] handle=0x0027 len= 8 data: 00 00 23 00 00 00 00 00
+US     | Key :0x23   | Mod:00 | Sp:None           | 0x36 (6)
+[RAW] handle=0x0027 len= 8 data: 00 00 00 00 00 00 00 00
+[RAW] handle=0x002B len=12 data: B6 00 00 00 00 00 00 00 00 00 00 00
+US     | Cons:0x00B6 | Mod:-- | Sp:MediaPrev      | --
+[RAW] handle=0x002B len=12 data: 00 00 00 00 00 00 00 00 00 00 00 00
+[RAW] handle=0x0027 len= 8 data: 00 00 24 00 00 00 00 00
+US     | Key :0x24   | Mod:00 | Sp:None           | 0x37 (7)
+[RAW] handle=0x0027 len= 8 data: 00 00 00 00 00 00 00 00
+[RAW] handle=0x002B len=12 data: 70 00 00 00 00 00 00 00 00 00 00 00
+US     | Cons:0x0070 | Mod:-- | Sp:BrightDown     | --
+[RAW] handle=0x002B len=12 data: 00 00 00 00 00 00 00 00 00 00 00 00
+[RAW] handle=0x0027 len= 8 data: 00 00 25 00 00 00 00 00
+US     | Key :0x25   | Mod:00 | Sp:None           | 0x38 (8)
+[RAW] handle=0x0027 len= 8 data: 00 00 00 00 00 00 00 00
+[RAW] handle=0x002B len=12 data: 6F 00 00 00 00 00 00 00 00 00 00 00
+US     | Cons:0x006F | Mod:-- | Sp:BrightUp       | --
+[RAW] handle=0x002B len=12 data: 00 00 00 00 00 00 00 00 00 00 00 00
+[RAW] handle=0x0027 len= 8 data: 00 00 26 00 00 00 00 00
+US     | Key :0x26   | Mod:00 | Sp:None           | 0x39 (9)
+[RAW] handle=0x0027 len= 8 data: 00 00 00 00 00 00 00 00
+[RAW] handle=0x0027 len= 8 data: 08 00 2B 00 00 00 00 00
+US     | Key :0x2B   | Mod:08 | Sp:Tab            | 0x09 ( )
+[RAW] handle=0x0027 len= 8 data: 00 00 00 00 00 00 00 00
+[RAW] handle=0x0027 len= 8 data: 00 00 26 00 00 00 00 00
+US     | Key :0x26   | Mod:00 | Sp:None           | 0x39 (9)
+[RAW] handle=0x0027 len= 8 data: 00 00 00 00 00 00 00 00
+[RAW] handle=0x0027 len= 8 data: 08 00 08 00 00 00 00 00
+US     | Key :0x08   | Mod:08 | Sp:None           | 0x65 (e)
+[RAW] handle=0x0027 len= 8 data: 00 00 00 00 00 00 00 00
+[RAW] handle=0x0027 len= 8 data: 00 00 26 00 00 00 00 00
+US     | Key :0x26   | Mod:00 | Sp:None           | 0x39 (9)
+[RAW] handle=0x0027 len= 8 data: 00 00 00 00 00 00 00 00
+[RAW] handle=0x002B len=12 data: 21 02 00 00 00 00 00 00 00 00 00 00
+US     | Cons:0x0221 | Mod:-- | Sp:AcSearch       | --
+[RAW] handle=0x002B len=12 data: 00 00 00 00 00 00 00 00 00 00 00 00
+[RAW] handle=0x0027 len= 8 data: 00 00 26 00 00 00 00 00
+US     | Key :0x26   | Mod:00 | Sp:None           | 0x39 (9)
+[RAW] handle=0x0027 len= 8 data: 00 00 00 00 00 00 00 00
+[RAW] handle=0x0027 len= 8 data: 08 00 0F 00 00 00 00 00
+US     | Key :0x0F   | Mod:08 | Sp:None           | 0x6C (l)
+[RAW] handle=0x0027 len= 8 data: 00 00 00 00 00 00 00 00
+[RAW] handle=0x0027 len= 8 data: 00 00 26 00 00 00 00 00
+US     | Key :0x26   | Mod:00 | Sp:None           | 0x39 (9)
+[RAW] handle=0x0027 len= 8 data: 00 00 00 00 00 00 00 00
+[RAW] handle=0x0027 len= 8 data: 0A 00 16 00 00 00 00 00
+US     | Key :0x16   | Mod:0A | Sp:None           | 0x53 (S)
+[RAW] handle=0x0027 len= 8 data: 00 00 00 00 00 00 00 00
+[RAW] handle=0x0027 len= 8 data: 00 00 26 00 00 00 00 00
+US     | Key :0x26   | Mod:00 | Sp:None           | 0x39 (9)
+[RAW] handle=0x0027 len= 8 data: 00 00 00 00 00 00 00 00
+[RAW] handle=0x0027 len= 8 data: 08 00 37 00 00 00 00 00
+US     | Key :0x37   | Mod:08 | Sp:None           | 0x2E (.)
+[RAW] handle=0x0027 len= 8 data: 00 00 00 00 00 00 00 00
+=== Unmapped Codes so far: None ===

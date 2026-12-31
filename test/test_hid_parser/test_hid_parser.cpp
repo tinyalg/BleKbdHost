@@ -31,6 +31,8 @@ using BleKbdHost_SpecialKey = BleKbdHost::SpecialKey;
 using blekbd::internal::ConsumerBitmapInfo;
 using blekbd::internal::decodeConsumer;
 using blekbd::internal::decodeKey;
+using blekbd::internal::extractConsumerArrayUsages;
+using blekbd::internal::kMaxConsumerArrayItems;
 using blekbd::internal::makeConsumerRelease;
 using blekbd::internal::makeKeyRelease;
 using blekbd::internal::parseConsumerBitmapFromReportMap;
@@ -133,6 +135,28 @@ const uint8_t MAP_ELECOM_KEY_PALETTO[] = {
 };
 static_assert(sizeof(MAP_ELECOM_KEY_PALETTO) == 165, "ELECOM Key Paletto Report Map size mismatch");
 
+// Captured from Keychron "B1 Pro" (197 bytes, US layout, Win mode):
+// - Report ID 1: 8-byte keyboard input
+// - Report ID 5: NKRO bitmap keyboard input (Usage Page 0x07, 1-bit x 112 -> must not match Consumer)
+// - Report ID 2: 12-byte multi-slot Array Consumer Control (6 x 16-bit, ZMK layout)
+// - Report ID 4: Mouse with Consumer AC Pan (0x0238, Relative 0x81 0x06 -> ignored)
+const uint8_t MAP_KEYCHRON_B1_PRO[] = {
+    0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x85, 0x01, 0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00,
+    0x25, 0x01, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02, 0x05, 0x07, 0x75, 0x08, 0x95, 0x01, 0x81, 0x03,
+    0x75, 0x01, 0x95, 0x05, 0x05, 0x08, 0x19, 0x01, 0x29, 0x05, 0x91, 0x02, 0x75, 0x03, 0x95, 0x01,
+    0x91, 0x03, 0x05, 0x07, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x19, 0x00, 0x29, 0xFF, 0x75, 0x08, 0x95,
+    0x06, 0x81, 0x00, 0xC0, 0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x85, 0x05, 0x05, 0x07, 0x19, 0xE0,
+    0x29, 0xE7, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02, 0x15, 0x00, 0x25, 0x01,
+    0x19, 0x00, 0x29, 0x6F, 0x75, 0x01, 0x95, 0x70, 0x81, 0x02, 0xC0, 0x05, 0x0C, 0x09, 0x01, 0xA1,
+    0x01, 0x85, 0x02, 0x05, 0x0C, 0x15, 0x00, 0x26, 0xFF, 0x0F, 0x19, 0x00, 0x2A, 0xFF, 0x0F, 0x75,
+    0x10, 0x95, 0x06, 0x81, 0x00, 0xC0, 0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x85, 0x04, 0x09, 0x01,
+    0xA1, 0x00, 0x05, 0x09, 0x19, 0x01, 0x29, 0x08, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x08,
+    0x81, 0x02, 0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x09, 0x38, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08,
+    0x95, 0x03, 0x81, 0x06, 0x05, 0x0C, 0x0A, 0x38, 0x02, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95,
+    0x01, 0x81, 0x06, 0xC0, 0xC0
+};
+static_assert(sizeof(MAP_KEYCHRON_B1_PRO) == 197, "Keychron B1 Pro Report Map size mismatch");
+
 } // namespace
 
 void test_real_device_logi_k250_bitmap() {
@@ -187,6 +211,58 @@ void test_real_device_elecom_key_paletto_hybrid_and_leading_padding() {
     TEST_ASSERT_EQUAL_HEX16(0x0000, info.usages[2]);
     TEST_ASSERT_EQUAL_HEX16(0x00B8, info.usages[3]);
     TEST_ASSERT_EQUAL_HEX16(0x0000, info.usages[4]); // Non-Consumer (0x00FF) bit must not pollute consumer usages
+}
+
+void test_real_device_keychron_b1_pro_6slot_array() {
+    ConsumerBitmapInfo info =
+        parseConsumerBitmapFromReportMap(MAP_KEYCHRON_B1_PRO, sizeof(MAP_KEYCHRON_B1_PRO));
+
+    // Report ID 5 NKRO keyboard bitmap (Page 0x07) and Report ID 4 Mouse AC Pan (Rel) must be ignored
+    TEST_ASSERT_EQUAL_INT(-1, info.reportId);
+    TEST_ASSERT_EQUAL_UINT32(0, info.byteLen);
+    TEST_ASSERT_EQUAL_UINT32(0, info.usageCount);
+
+    // Report ID 2: 6 x 16-bit Consumer Control array (12 bytes)
+    TEST_ASSERT_TRUE(info.hasArrayConsumer);
+    TEST_ASSERT_EQUAL_INT(2, info.arrayReportId);
+    TEST_ASSERT_EQUAL_UINT32(12, info.arrayByteLen);
+    TEST_ASSERT_EQUAL_UINT8(0, info.arrayBitOffset);
+    TEST_ASSERT_EQUAL_UINT8(16, info.arrayReportSize);
+    TEST_ASSERT_EQUAL_UINT8(6, info.arrayReportCount);
+
+    // Verify extraction against [RAW] handle=0x002B 12-byte payload (AcSearch 0x0221 + multi-slot)
+    const uint8_t rawPayload[12] = {0x21, 0x02, 0xE9, 0x00, 0x00, 0x00,
+                                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+    uint16_t usages[kMaxConsumerArrayItems] = {0};
+    size_t count = extractConsumerArrayUsages(info, rawPayload, sizeof(rawPayload), usages);
+    TEST_ASSERT_EQUAL_UINT32(6, count);
+    TEST_ASSERT_EQUAL_HEX16(0x0221, usages[0]);
+    TEST_ASSERT_EQUAL_HEX16(0x00E9, usages[1]);
+    TEST_ASSERT_EQUAL_HEX16(0x0000, usages[2]);
+}
+
+void test_consumer_array_extraction_12bit_and_bounds() {
+    // BUFFALO BT5 declares 12-bit Consumer array + 4-bit Const padding (2 bytes total on Report ID 16)
+    ConsumerBitmapInfo buffalo =
+        parseConsumerBitmapFromReportMap(MAP_BUFFALO_BT5, sizeof(MAP_BUFFALO_BT5));
+    TEST_ASSERT_EQUAL_INT(16, buffalo.arrayReportId);
+    TEST_ASSERT_EQUAL_UINT32(2, buffalo.arrayByteLen);
+    TEST_ASSERT_EQUAL_UINT8(12, buffalo.arrayReportSize);
+    TEST_ASSERT_EQUAL_UINT8(1, buffalo.arrayReportCount);
+
+    // Upper 4 padding bits (0xF000) must be masked out by 12-bit arrayReportSize
+    const uint8_t rawWithHighPadding[2] = {0x21, 0xF2}; // lower 12 bits = 0x0221 (AcSearch)
+    uint16_t usages[kMaxConsumerArrayItems] = {0};
+    size_t count = extractConsumerArrayUsages(
+        buffalo, rawWithHighPadding, sizeof(rawWithHighPadding), usages);
+    TEST_ASSERT_EQUAL_UINT32(1, count);
+    TEST_ASSERT_EQUAL_HEX16(0x0221, usages[0]);
+
+    // Truncated payload (1 byte for 16-bit slot) must safely extract 0 items
+    ConsumerBitmapInfo b1 =
+        parseConsumerBitmapFromReportMap(MAP_KEYCHRON_B1_PRO, sizeof(MAP_KEYCHRON_B1_PRO));
+    const uint8_t shortBuf[1] = {0xE2};
+    TEST_ASSERT_EQUAL_UINT32(0, extractConsumerArrayUsages(b1, shortBuf, sizeof(shortBuf), usages));
 }
 
 void test_synthetic_usage_range_and_32bit_cap() {
@@ -302,6 +378,8 @@ int main() {
     RUN_TEST(test_real_device_threeppy_array_and_mouse_rel_ignored);
     RUN_TEST(test_real_device_buffalo_12bit_array_and_const_ignored);
     RUN_TEST(test_real_device_elecom_key_paletto_hybrid_and_leading_padding);
+    RUN_TEST(test_real_device_keychron_b1_pro_6slot_array);
+    RUN_TEST(test_consumer_array_extraction_12bit_and_bounds);
     RUN_TEST(test_synthetic_usage_range_and_32bit_cap);
     RUN_TEST(test_synthetic_long_item_and_malformed_bounds);
     RUN_TEST(test_key_and_consumer_branch_rules);

@@ -2,7 +2,7 @@
 // Run with: pio test -e native
 //
 // Test Design & Guidelines for Adding New Cases:
-// 1. Primary target: `parseConsumerBitmapFromReportMap()`, which uses lightweight
+// 1. Primary target: `parseConsumerReportMap()`, which uses lightweight
 //    heuristics (flat tag scan without Push/Pop stack, single bitmap Report ID)
 //    tailored to commercial BLE keyboards rather than a full HID descriptor tree.
 // 2. Real-device fixtures (`test_real_device_*`):
@@ -28,14 +28,14 @@
 
 using BleKbdHost_Layout     = BleKbdHost::Layout;
 using BleKbdHost_SpecialKey = BleKbdHost::SpecialKey;
-using blekbd::internal::ConsumerBitmapInfo;
+using blekbd::internal::ConsumerReportInfo;
 using blekbd::internal::decodeConsumer;
 using blekbd::internal::decodeKey;
 using blekbd::internal::extractConsumerArrayUsages;
 using blekbd::internal::kMaxConsumerArrayItems;
 using blekbd::internal::makeConsumerRelease;
 using blekbd::internal::makeKeyRelease;
-using blekbd::internal::parseConsumerBitmapFromReportMap;
+using blekbd::internal::parseConsumerReportMap;
 
 void setUp() {}
 void tearDown() {}
@@ -160,7 +160,7 @@ static_assert(sizeof(MAP_KEYCHRON_B1_PRO) == 197, "Keychron B1 Pro Report Map si
 } // namespace
 
 void test_real_device_logi_k250_bitmap() {
-    ConsumerBitmapInfo info = parseConsumerBitmapFromReportMap(MAP_LOGI_K250, sizeof(MAP_LOGI_K250));
+    ConsumerReportInfo info = parseConsumerReportMap(MAP_LOGI_K250, sizeof(MAP_LOGI_K250));
 
     TEST_ASSERT_EQUAL_INT(5, info.reportId);
     TEST_ASSERT_EQUAL_UINT32(2, info.byteLen);
@@ -181,7 +181,7 @@ void test_real_device_logi_k250_bitmap() {
 }
 
 void test_real_device_threeppy_array_and_mouse_rel_ignored() {
-    ConsumerBitmapInfo info = parseConsumerBitmapFromReportMap(MAP_THREEPPY, sizeof(MAP_THREEPPY));
+    ConsumerReportInfo info = parseConsumerReportMap(MAP_THREEPPY, sizeof(MAP_THREEPPY));
 
     TEST_ASSERT_EQUAL_INT(-1, info.reportId);
     TEST_ASSERT_EQUAL_UINT32(0, info.byteLen);
@@ -190,7 +190,7 @@ void test_real_device_threeppy_array_and_mouse_rel_ignored() {
 }
 
 void test_real_device_buffalo_12bit_array_and_const_ignored() {
-    ConsumerBitmapInfo info = parseConsumerBitmapFromReportMap(MAP_BUFFALO_BT5, sizeof(MAP_BUFFALO_BT5));
+    ConsumerReportInfo info = parseConsumerReportMap(MAP_BUFFALO_BT5, sizeof(MAP_BUFFALO_BT5));
 
     TEST_ASSERT_EQUAL_INT(-1, info.reportId);
     TEST_ASSERT_EQUAL_UINT32(0, info.byteLen);
@@ -199,8 +199,8 @@ void test_real_device_buffalo_12bit_array_and_const_ignored() {
 }
 
 void test_real_device_elecom_key_paletto_hybrid_and_leading_padding() {
-    ConsumerBitmapInfo info =
-        parseConsumerBitmapFromReportMap(MAP_ELECOM_KEY_PALETTO, sizeof(MAP_ELECOM_KEY_PALETTO));
+    ConsumerReportInfo info =
+        parseConsumerReportMap(MAP_ELECOM_KEY_PALETTO, sizeof(MAP_ELECOM_KEY_PALETTO));
 
     TEST_ASSERT_EQUAL_INT(4, info.reportId);
     TEST_ASSERT_EQUAL_UINT32(1, info.byteLen);      // 3 const + 1 consumer + 1 vendor + 3 const = 8 bits
@@ -214,8 +214,8 @@ void test_real_device_elecom_key_paletto_hybrid_and_leading_padding() {
 }
 
 void test_real_device_keychron_b1_pro_6slot_array() {
-    ConsumerBitmapInfo info =
-        parseConsumerBitmapFromReportMap(MAP_KEYCHRON_B1_PRO, sizeof(MAP_KEYCHRON_B1_PRO));
+    ConsumerReportInfo info =
+        parseConsumerReportMap(MAP_KEYCHRON_B1_PRO, sizeof(MAP_KEYCHRON_B1_PRO));
 
     // Report ID 5 NKRO keyboard bitmap (Page 0x07) and Report ID 4 Mouse AC Pan (Rel) must be ignored
     TEST_ASSERT_EQUAL_INT(-1, info.reportId);
@@ -243,8 +243,8 @@ void test_real_device_keychron_b1_pro_6slot_array() {
 
 void test_consumer_array_extraction_12bit_and_bounds() {
     // BUFFALO BT5 declares 12-bit Consumer array + 4-bit Const padding (2 bytes total on Report ID 16)
-    ConsumerBitmapInfo buffalo =
-        parseConsumerBitmapFromReportMap(MAP_BUFFALO_BT5, sizeof(MAP_BUFFALO_BT5));
+    ConsumerReportInfo buffalo =
+        parseConsumerReportMap(MAP_BUFFALO_BT5, sizeof(MAP_BUFFALO_BT5));
     TEST_ASSERT_EQUAL_INT(16, buffalo.arrayReportId);
     TEST_ASSERT_EQUAL_UINT32(2, buffalo.arrayByteLen);
     TEST_ASSERT_EQUAL_UINT8(12, buffalo.arrayReportSize);
@@ -259,8 +259,8 @@ void test_consumer_array_extraction_12bit_and_bounds() {
     TEST_ASSERT_EQUAL_HEX16(0x0221, usages[0]);
 
     // Truncated payload (1 byte for 16-bit slot) must safely extract 0 items
-    ConsumerBitmapInfo b1 =
-        parseConsumerBitmapFromReportMap(MAP_KEYCHRON_B1_PRO, sizeof(MAP_KEYCHRON_B1_PRO));
+    ConsumerReportInfo b1 =
+        parseConsumerReportMap(MAP_KEYCHRON_B1_PRO, sizeof(MAP_KEYCHRON_B1_PRO));
     const uint8_t shortBuf[1] = {0xE2};
     TEST_ASSERT_EQUAL_UINT32(0, extractConsumerArrayUsages(b1, shortBuf, sizeof(shortBuf), usages));
 }
@@ -285,7 +285,7 @@ void test_synthetic_usage_range_and_32bit_cap() {
         0xC0              // End Collection
     };
 
-    ConsumerBitmapInfo info = parseConsumerBitmapFromReportMap(mapRange, sizeof(mapRange));
+    ConsumerReportInfo info = parseConsumerReportMap(mapRange, sizeof(mapRange));
     TEST_ASSERT_EQUAL_INT(4, info.reportId);
     TEST_ASSERT_EQUAL_UINT32(5, info.byteLen);      // (36 + 7) / 8 = 5 bytes
     TEST_ASSERT_EQUAL_UINT32(32, info.usageCount);  // Capped at 32 entries
@@ -299,9 +299,9 @@ void test_synthetic_usage_range_and_32bit_cap() {
 
 void test_synthetic_long_item_and_malformed_bounds() {
     // Empty / null safety
-    ConsumerBitmapInfo empty = parseConsumerBitmapFromReportMap(nullptr, 10);
+    ConsumerReportInfo empty = parseConsumerReportMap(nullptr, 10);
     TEST_ASSERT_EQUAL_INT(-1, empty.reportId);
-    empty = parseConsumerBitmapFromReportMap(MAP_LOGI_K250, 0);
+    empty = parseConsumerReportMap(MAP_LOGI_K250, 0);
     TEST_ASSERT_EQUAL_INT(-1, empty.reportId);
 
     // Long item (0xFE, dataLen=3, tag=0xF0, 3 payload bytes) followed by a valid 1-bit Consumer item
@@ -317,7 +317,7 @@ void test_synthetic_long_item_and_malformed_bounds() {
         0x0A, 0xE9                          // Truncated 2-byte Usage item -> clean break
     };
 
-    ConsumerBitmapInfo info = parseConsumerBitmapFromReportMap(
+    ConsumerReportInfo info = parseConsumerReportMap(
         mapLongAndTruncated, sizeof(mapLongAndTruncated));
     TEST_ASSERT_EQUAL_INT(7, info.reportId);
     TEST_ASSERT_EQUAL_UINT32(1, info.byteLen);
@@ -326,7 +326,7 @@ void test_synthetic_long_item_and_malformed_bounds() {
 
     // Truncated 0xFE header at end of buffer
     const uint8_t truncatedLong[] = {0xFE};
-    ConsumerBitmapInfo badLong = parseConsumerBitmapFromReportMap(truncatedLong, sizeof(truncatedLong));
+    ConsumerReportInfo badLong = parseConsumerReportMap(truncatedLong, sizeof(truncatedLong));
     TEST_ASSERT_EQUAL_INT(-1, badLong.reportId);
 }
 

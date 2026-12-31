@@ -1,3 +1,14 @@
+// Unit tests for blekbd::internal::ConnParamGate (BleKbdConnParams.h).
+// Run with: pio test -e native
+//
+// Scope & Guidelines:
+// - Verifies BLE Core Spec parameter bounds/correlation inequality (`isValid`) and
+//   the lock-free deferral state transitions across SMP and HID setup.
+// - Keep tests focused on boundary conditions, state-transition invariants, and
+//   parameter sequences observed in real keyboards (see `test/fixtures/*.log`).
+// - Thread scheduling, NimBLE stack behavior, and controller-level parameter application
+//   are outside the scope of native tests and must be verified on ESP32 hardware.
+
 #include <unity.h>
 #include "internal/BleKbdConnParams.h"
 

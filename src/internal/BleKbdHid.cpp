@@ -59,6 +59,7 @@ ConsumerBitmapInfo parseConsumerBitmapFromReportMap(const uint8_t* data, size_t 
     int currentReportId = 0;
     uint32_t currentBitOffset = 0;
     uint32_t bitmapTotalBits = 0;
+    uint32_t arrayTotalBits = 0;
 
     uint16_t localUsages[32] = {0};
     size_t localUsageCount = 0;
@@ -156,12 +157,27 @@ ConsumerBitmapInfo parseConsumerBitmapFromReportMap(const uint8_t* data, size_t 
                         }
                     } else if (!isVar && reportSize >= 8) {
                         out.hasArrayConsumer = true;
+                        if (out.arrayReportId < 0 &&
+                            currentBitOffset <= 255 &&
+                            reportSize <= 32 &&
+                            reportCount > 0) {
+                            out.arrayReportId = currentReportId;
+                            out.arrayBitOffset = static_cast<uint8_t>(currentBitOffset);
+                            out.arrayReportSize = static_cast<uint8_t>(reportSize);
+                            out.arrayReportCount = static_cast<uint8_t>(
+                                (reportCount <= kMaxConsumerArrayItems)
+                                    ? reportCount
+                                    : kMaxConsumerArrayItems);
+                        }
                     }
                 }
 
                 currentBitOffset += reportCount * reportSize;
                 if (out.reportId >= 0 && currentReportId == out.reportId) {
                     bitmapTotalBits = currentBitOffset;
+                }
+                if (out.arrayReportId >= 0 && currentReportId == out.arrayReportId) {
+                    arrayTotalBits = currentBitOffset;
                 }
                 clearLocal();
                 break;
@@ -180,7 +196,47 @@ ConsumerBitmapInfo parseConsumerBitmapFromReportMap(const uint8_t* data, size_t 
     if (out.reportId >= 0 && bitmapTotalBits > 0) {
         out.byteLen = (bitmapTotalBits + 7) / 8;
     }
+    if (out.arrayReportId >= 0 && arrayTotalBits > 0) {
+        out.arrayByteLen = (arrayTotalBits + 7) / 8;
+    }
     return out;
+}
+
+size_t extractConsumerArrayUsages(const ConsumerBitmapInfo& info,
+                                  const uint8_t* data,
+                                  size_t len,
+                                  uint16_t outUsages[kMaxConsumerArrayItems]) {
+    for (size_t i = 0; i < kMaxConsumerArrayItems; i++) {
+        outUsages[i] = 0;
+    }
+    if (!data || len == 0 || info.arrayReportSize == 0 || info.arrayReportCount == 0) {
+        return 0;
+    }
+
+    const size_t totalBits = len * 8;
+    const size_t maxItems = (info.arrayReportCount <= kMaxConsumerArrayItems)
+                                ? info.arrayReportCount
+                                : kMaxConsumerArrayItems;
+    const uint8_t valueBits = (info.arrayReportSize <= 16) ? info.arrayReportSize : 16;
+
+    size_t extracted = 0;
+    for (size_t idx = 0; idx < maxItems; idx++) {
+        const size_t startBit = static_cast<size_t>(info.arrayBitOffset) +
+                                idx * static_cast<size_t>(info.arrayReportSize);
+        if (startBit + info.arrayReportSize > totalBits) {
+            break;
+        }
+        uint16_t val = 0;
+        for (uint8_t b = 0; b < valueBits; b++) {
+            const size_t pos = startBit + b;
+            if ((data[pos >> 3] & static_cast<uint8_t>(1U << (pos & 7))) != 0) {
+                val |= static_cast<uint16_t>(1U << b);
+            }
+        }
+        outUsages[idx] = val;
+        extracted++;
+    }
+    return extracted;
 }
 
 KeyEvent decodeConsumer(uint16_t usage) {

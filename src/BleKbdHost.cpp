@@ -30,6 +30,8 @@ namespace {
     using blekbd::internal::ConsumerBitmapInfo;
     using blekbd::internal::addrTypeStr;
     using blekbd::internal::disconnectReasonStr;
+    using blekbd::internal::extractConsumerArrayUsages;
+    using blekbd::internal::kMaxConsumerArrayItems;
     using blekbd::internal::parseConsumerBitmapFromReportMap;
     using blekbd::internal::reportTypeStr;
 
@@ -378,11 +380,12 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
     char connectedAddrStr[18] = {0};
     char connectedIdAddrStr[18] = {0};
     uint8_t prevKeys[10] = {0};      // Supports up to 10 simultaneous keys
-    uint16_t prevConsumer = 0;       // Tracks active 16-bit Consumer Control usage (array mode)
+    uint16_t prevConsumer[kMaxConsumerArrayItems] = {0}; // Active Consumer usages (array mode)
     uint32_t prevConsumerBitmap = 0; // Tracks active Consumer Control bits (bitmap mode)
 
     ConsumerBitmapInfo consumerBitmap{};
     uint16_t consumerBitmapHandle = 0;
+    uint16_t consumerArrayHandle = 0;
 
     Impl() {
         eventQueue = xQueueCreate(32, sizeof(KeyEvent));
@@ -634,9 +637,11 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
                     xQueueSend(eventQueue, &rel, 0);
                 }
             }
-            if (prevConsumer != 0) {
-                KeyEvent rel = makeConsumerRelease(prevConsumer);
-                xQueueSend(eventQueue, &rel, 0);
+            for (size_t j = 0; j < kMaxConsumerArrayItems; j++) {
+                if (prevConsumer[j] != 0) {
+                    KeyEvent rel = makeConsumerRelease(prevConsumer[j]);
+                    xQueueSend(eventQueue, &rel, 0);
+                }
             }
             if (prevConsumerBitmap != 0) {
                 for (size_t bit = 0; bit < consumerBitmap.usageCount && bit < 32; bit++) {
@@ -651,9 +656,10 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
         connectedAddrStr[0] = '\0';
         connectedIdAddrStr[0] = '\0';
         memset(prevKeys, 0, sizeof(prevKeys));
-        prevConsumer = 0;
+        memset(prevConsumer, 0, sizeof(prevConsumer));
         prevConsumerBitmap = 0;
         consumerBitmapHandle = 0;
+        consumerArrayHandle = 0;
         // Set disconnectedFlag before clearing sessionActive so disconnectConnectedLink()
         // observing sessionActive == false (acquire) is guaranteed to see and clear it.
         disconnectedFlag.store(true, std::memory_order_release);
@@ -852,10 +858,11 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
 
         // Reset report state and event queue before enabling notifications
         memset(prevKeys, 0, sizeof(prevKeys));
-        prevConsumer = 0;
+        memset(prevConsumer, 0, sizeof(prevConsumer));
         prevConsumerBitmap = 0;
         consumerBitmap = ConsumerBitmapInfo{};
         consumerBitmapHandle = 0;
+        consumerArrayHandle = 0;
         xQueueReset(eventQueue);
 
         // 1. Read Report Map (0x2A4B) once like macOS/Windows and parse Consumer bitmap layout
@@ -885,6 +892,13 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
                              (unsigned)consumerBitmap.usageCount,
                              (unsigned)consumerBitmap.byteLen);
                 }
+                if (consumerBitmap.arrayReportId >= 0 && consumerBitmap.arrayByteLen > 0) {
+                    BKH_LOGI(this, "[HID] Consumer Map  : Array on Report ID=%d (%u x %u-bit, %u bytes)",
+                             consumerBitmap.arrayReportId,
+                             (unsigned)consumerBitmap.arrayReportCount,
+                             (unsigned)consumerBitmap.arrayReportSize,
+                             (unsigned)consumerBitmap.arrayByteLen);
+                }
             }
         } else {
             BKH_LOGI(this, "[HID] Report Map    : not readable");
@@ -910,6 +924,7 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
 
         // 3. Inspect and subscribe to Notify-capable Input Reports (0x2A4D)
         const bool needBitmapRef = (consumerBitmap.reportId >= 0 && consumerBitmap.byteLen > 0);
+        const bool needArrayRef  = (consumerBitmap.arrayReportId >= 0 && consumerBitmap.arrayByteLen > 0);
         const auto& chars = pHidSvc->getCharacteristics(true);
         for (auto* pChr : chars) {
             if (!pChr->getUUID().equals(UUID_HID_REPORT)) continue;
@@ -918,8 +933,8 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             int repType = -1;
             char props[32] = {0};
 
-            // Read 0x2908 when debug logging is active, or on Notify chars when binding a Consumer bitmap Report ID
-            if (wantDebug || (needBitmapRef && pChr->canNotify())) {
+            // Read 0x2908 when debug logging is active, or on Notify chars when binding Consumer Report IDs
+            if (wantDebug || ((needBitmapRef || needArrayRef) && pChr->canNotify())) {
                 if (wantDebug) {
                     int p = 0;
                     if (pChr->canRead())            p += snprintf(props + p, sizeof(props) - p, "R ");
@@ -944,6 +959,9 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             if (pChr->canNotify()) {
                 if (needBitmapRef && repType == 1 && repId == consumerBitmap.reportId) {
                     consumerBitmapHandle = pChr->getHandle();
+                }
+                if (needArrayRef && repType == 1 && repId == consumerBitmap.arrayReportId) {
+                    consumerArrayHandle = pChr->getHandle();
                 }
 
                 bool subOk = pChr->subscribe(true, notifyCb);
@@ -1101,20 +1119,84 @@ struct BleKbdHost::Impl : public NimBLEScanCallbacks, public NimBLEClientCallbac
             return;
         }
 
-        // 2-byte Array-encoded Consumer Control report (Usage Page 0x0C, little-endian 16-bit Usage ID)
-        if (length == 2) {
-            uint16_t usage = static_cast<uint16_t>(pData[0]) | (static_cast<uint16_t>(pData[1]) << 8);
-            if (usage != prevConsumer) {
-                if (wantRelease && prevConsumer != 0) {
-                    KeyEvent rel = makeConsumerRelease(prevConsumer);
-                    xQueueSend(eventQueue, &rel, 0);
+        // Array-encoded Consumer Control report (e.g., 2-byte single usage or 12-byte 6-slot ZMK/Keychron)
+        bool isArrayConsumer = false;
+        if (consumerArrayHandle != 0) {
+            if (handle == consumerArrayHandle) {
+                if (length < consumerBitmap.arrayByteLen) return;
+                isArrayConsumer = true;
+            }
+        } else if (consumerBitmap.arrayByteLen > 0) {
+            if (length == consumerBitmap.arrayByteLen &&
+                length != 7 && length != 8 && length != 11) {
+                isArrayConsumer = true;
+            }
+        } else if (length == 2) {
+            isArrayConsumer = true;
+        }
+
+        if (isArrayConsumer) {
+            uint16_t curUsages[kMaxConsumerArrayItems] = {0};
+            size_t usageSlots = 0;
+            if (consumerBitmap.arrayReportCount > 0 && consumerBitmap.arrayReportSize > 0) {
+                usageSlots = extractConsumerArrayUsages(consumerBitmap, pData, length, curUsages);
+            } else if (length >= 2) {
+                curUsages[0] = static_cast<uint16_t>(pData[0]) |
+                               (static_cast<uint16_t>(pData[1]) << 8);
+                usageSlots = 1;
+            }
+
+            if (wantRelease) {
+                for (size_t j = 0; j < kMaxConsumerArrayItems; j++) {
+                    uint16_t oldUsage = prevConsumer[j];
+                    if (oldUsage == 0) continue;
+
+                    bool stillPressed = false;
+                    for (size_t i = 0; i < usageSlots; i++) {
+                        if (curUsages[i] == oldUsage) {
+                            stillPressed = true;
+                            break;
+                        }
+                    }
+                    if (!stillPressed) {
+                        KeyEvent rel = makeConsumerRelease(oldUsage);
+                        xQueueSend(eventQueue, &rel, 0);
+                    }
                 }
-                if (usage != 0) {
+            }
+
+            uint16_t nextConsumer[kMaxConsumerArrayItems] = {0};
+            size_t nextCount = 0;
+            for (size_t i = 0; i < usageSlots; i++) {
+                uint16_t usage = curUsages[i];
+                if (usage == 0) continue;
+
+                bool dupInCurrent = false;
+                for (size_t k = 0; k < nextCount; k++) {
+                    if (nextConsumer[k] == usage) {
+                        dupInCurrent = true;
+                        break;
+                    }
+                }
+                if (dupInCurrent) continue;
+                if (nextCount < kMaxConsumerArrayItems) {
+                    nextConsumer[nextCount++] = usage;
+                }
+
+                bool alreadyPressed = false;
+                for (size_t j = 0; j < kMaxConsumerArrayItems; j++) {
+                    if (prevConsumer[j] == usage) {
+                        alreadyPressed = true;
+                        break;
+                    }
+                }
+                if (!alreadyPressed) {
                     KeyEvent ev = decodeConsumer(usage);
                     xQueueSend(eventQueue, &ev, 0);
                 }
-                prevConsumer = usage;
             }
+
+            memcpy(prevConsumer, nextConsumer, sizeof(prevConsumer));
             return;
         }
 

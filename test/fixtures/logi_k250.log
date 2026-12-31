@@ -1,0 +1,191 @@
+--- Switched Layout to US ---
+--- Switched Layout to JIS ---
+[BLE] PairingScan   : Active scan started (timeout=30000ms)
+[BLE] Target Found  : name="Logi K250" addr=xx:xx:xx:xx:xx:xx (RANDOM) RSSI=-69dBm mode=PairingScan
+[BLE] Link Up       : MTU=23, Interval=50.00ms, Latency=0, Timeout=2560ms
+[SMP] Requesting encryption (Host IO=DisplayOnly, MITM=1, PreBonded=0)...
+[SMP] Passcode Req  : 520540 (Peer=KeyboardOnly/KeyboardDisplay, MITM active)
+
+>>> [PASSCODE] Type 520540 on your keyboard and press Enter <<<
+
+[BLE] ConnParams Req: Interval=20.00..25.00ms, Latency=20, Timeout=2100ms -> Deferred (SMP pending)
+[SMP] Auth Complete : Encrypted=1, Authenticated(MITM)=1, Bonded=1, KeySize=16
+[SMP] Effective Mode: Passcode Entry (MITM Protected, Peer=KeyboardOnly)
+[SMP] Identity Addr : xx:xx:xx:xx:xx:xx (RANDOM)
+[BLE] Device Name   : "Logi K250" (source=Advertised)
+[HID] Report Map    : 244 bytes (handle=0x003A)
+[HID]   Map[000]: 05 01 09 06 A1 01 85 01 95 08 75 01 15 00 25 01
+[HID]   Map[016]: 05 07 19 E0 29 E7 81 02 95 05 75 01 15 00 25 01
+[HID]   Map[032]: 05 08 19 01 29 05 91 02 95 03 91 03 95 06 75 08
+[HID]   Map[048]: 26 FF 00 05 07 19 00 29 FF 81 00 06 D1 FF 09 01
+[HID]   Map[064]: A1 02 85 09 95 0C 75 20 17 00 00 00 80 27 FF FF
+[HID]   Map[080]: FF 7F 05 0A 19 01 29 0C B1 03 C0 C0 06 0C FF 09
+[HID]   Map[096]: 01 A1 01 85 03 95 02 75 10 15 01 26 FF 02 19 01
+[HID]   Map[112]: 2A FF 02 81 00 C0 05 01 09 80 A1 01 85 04 95 01
+[HID]   Map[128]: 75 02 15 01 25 03 09 82 09 81 09 83 81 00 95 02
+[HID]   Map[144]: 75 01 15 00 25 01 09 9B 09 A9 81 06 95 01 75 04
+[HID]   Map[160]: 81 03 C0 05 0C 09 01 A1 01 85 05 95 0A 75 01 15
+[HID]   Map[176]: 00 25 01 0A 70 00 0A 6F 00 0A 9F 02 0A 92 01 0A
+[HID]   Map[192]: B6 00 0A CD 00 0A B5 00 0A E2 00 0A EA 00 0A E9
+[HID]   Map[208]: 00 81 02 95 06 81 03 C0 06 43 FF 0A 02 02 A1 01
+[HID]   Map[224]: 85 11 95 13 75 08 15 00 26 FF 00 09 02 81 00 09
+[HID]   Map[240]: 02 91 00 C0
+[HID] Consumer Map  : Bitmap on Report ID=5 (10 bits mapped, 2 bytes)
+[HID] Protocol Mode : Report Mode (0x01) -> OK (t=+15551ms, Interval=50.00ms, Latency=0)
+[HID] Char 0x2A4D   : handle=0x0024 [R N] Ref(0x2908): ID=1 Type=Input(1) -> Subscribed
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[HID] Char 0x2A4D   : handle=0x0028 [R W WNR] Ref(0x2908): ID=1 Type=Output(2)
+[HID] Char 0x2A4D   : handle=0x002B [R W] Ref(0x2908): ID=9 Type=Feature(3)
+[HID] Char 0x2A4D   : handle=0x002E [R N] Ref(0x2908): ID=3 Type=Input(1) -> Subscribed
+[HID] Char 0x2A4D   : handle=0x0032 [R N] Ref(0x2908): ID=5 Type=Input(1) -> Subscribed
+[HID] Char 0x2A4D   : handle=0x0036 [R N] Ref(0x2908): ID=4 Type=Input(1) -> Subscribed
+[HID] Char 0x2A4D   : handle=0x003C [R N] Ref(0x2908): ID=17 Type=Input(1) -> Subscribed
+[RAW] handle=0x003C len=19 data: FF 04 00 01 01 01 00 00 00 00 00 00 00 00 00 00 00 00 00
+[HID] Char 0x2A4D   : handle=0x0040 [R W WNR] Ref(0x2908): ID=17 Type=Output(2)
+[HID] Summary       : Subscribed=5, BootLedOut(0x2A32)=found (t=+18750ms)
+[BLE] Link After HID: Interval=50.00ms, Latency=0, Timeout=2560ms
+[BLE] ConnParams    : Restored Interval=20.00..25.00ms, Latency=20, Timeout=2100ms -> Requested
+[BLE] Ready         : Connected to "Logi K250" [xx:xx:xx:xx:xx:xx]
+Layout | Source      | Mod    | Special        | ASCII
+[RAW] handle=0x0024 len= 7 data: 00 04 00 00 00 00 00
+JIS    | Key :0x04   | Mod:00 | Sp:None           | 0x61 (a)
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 02 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 02 04 00 00 00 00 00
+JIS    | Key :0x04   | Mod:02 | Sp:None           | 0x41 (A)
+[RAW] handle=0x0024 len= 7 data: 02 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 00 28 00 00 00 00 00
+JIS    | Key :0x28   | Mod:00 | Sp:Enter          | 0x0A ( )
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 00 59 00 00 00 00 00
+JIS    | Key :0x59   | Mod:00 | Sp:End            | 0x00 ( )
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 00 53 00 00 00 00 00
+[HID] NumLock       : toggled -> ON
+JIS    | Key :0x53   | Mod:00 | Sp:NumLock        | 0x00 ( )
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 00 59 00 00 00 00 00
+JIS    | Key :0x59   | Mod:00 | Sp:None           | 0x31 (1)
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 00 35 00 00 00 00 00
+JIS    | Key :0x35   | Mod:00 | Sp:HanZen         | 0x00 ( )
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 00 2F 00 00 00 00 00
+JIS    | Key :0x2F   | Mod:00 | Sp:None           | 0x40 (@)
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 00 30 00 00 00 00 00
+JIS    | Key :0x30   | Mod:00 | Sp:None           | 0x5B ([)
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 00 89 00 00 00 00 00
+JIS    | Key :0x89   | Mod:00 | Sp:None           | 0x5C (\)
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 00 87 00 00 00 00 00
+JIS    | Key :0x87   | Mod:00 | Sp:None           | 0x5C (\)
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 00 8B 00 00 00 00 00
+JIS    | Key :0x8B   | Mod:00 | Sp:Muhenkan       | 0x00 ( )
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 00 8A 00 00 00 00 00
+JIS    | Key :0x8A   | Mod:00 | Sp:Henkan         | 0x00 ( )
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 00 88 00 00 00 00 00
+JIS    | Key :0x88   | Mod:00 | Sp:KanaHira       | 0x00 ( )
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 00 1E 00 00 00 00 00
+JIS    | Key :0x1E   | Mod:00 | Sp:None           | 0x31 (1)
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0032 len= 2 data: 80 00
+JIS    | Cons:0x00E2 | Mod:-- | Sp:VolMute        | --
+[RAW] handle=0x0032 len= 2 data: 00 00
+[RAW] handle=0x0024 len= 7 data: 00 1F 00 00 00 00 00
+JIS    | Key :0x1F   | Mod:00 | Sp:None           | 0x32 (2)
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0032 len= 2 data: 00 01
+JIS    | Cons:0x00EA | Mod:-- | Sp:VolDown        | --
+[RAW] handle=0x0032 len= 2 data: 00 00
+[RAW] handle=0x0024 len= 7 data: 00 20 00 00 00 00 00
+JIS    | Key :0x20   | Mod:00 | Sp:None           | 0x33 (3)
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0032 len= 2 data: 00 02
+JIS    | Cons:0x00E9 | Mod:-- | Sp:VolUp          | --
+[RAW] handle=0x0032 len= 2 data: 00 00
+[RAW] handle=0x0024 len= 7 data: 00 21 00 00 00 00 00
+JIS    | Key :0x21   | Mod:00 | Sp:None           | 0x34 (4)
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0032 len= 2 data: 20 00
+JIS    | Cons:0x00CD | Mod:-- | Sp:PlayPause      | --
+[RAW] handle=0x0032 len= 2 data: 00 00
+[RAW] handle=0x0024 len= 7 data: 00 22 00 00 00 00 00
+JIS    | Key :0x22   | Mod:00 | Sp:None           | 0x35 (5)
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0032 len= 2 data: 40 00
+JIS    | Cons:0x00B5 | Mod:-- | Sp:MediaNext      | --
+[RAW] handle=0x0032 len= 2 data: 00 00
+[RAW] handle=0x0024 len= 7 data: 00 23 00 00 00 00 00
+JIS    | Key :0x23   | Mod:00 | Sp:None           | 0x36 (6)
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0032 len= 2 data: 10 00
+JIS    | Cons:0x00B6 | Mod:-- | Sp:MediaPrev      | --
+[RAW] handle=0x0032 len= 2 data: 00 00
+[RAW] handle=0x0024 len= 7 data: 00 24 00 00 00 00 00
+JIS    | Key :0x24   | Mod:00 | Sp:None           | 0x37 (7)
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0032 len= 2 data: 01 00
+JIS    | Cons:0x0070 | Mod:-- | Sp:BrightDown     | --
+[RAW] handle=0x0032 len= 2 data: 00 00
+[RAW] handle=0x0024 len= 7 data: 00 25 00 00 00 00 00
+JIS    | Key :0x25   | Mod:00 | Sp:None           | 0x38 (8)
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0032 len= 2 data: 02 00
+JIS    | Cons:0x006F | Mod:-- | Sp:BrightUp       | --
+[RAW] handle=0x0032 len= 2 data: 00 00
+[RAW] handle=0x0024 len= 7 data: 00 26 00 00 00 00 00
+JIS    | Key :0x26   | Mod:00 | Sp:None           | 0x39 (9)
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 08 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 08 2B 00 00 00 00 00
+JIS    | Key :0x2B   | Mod:08 | Sp:Tab            | 0x09 ( )
+[RAW] handle=0x0024 len= 7 data: 08 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 00 26 00 00 00 00 00
+JIS    | Key :0x26   | Mod:00 | Sp:None           | 0x39 (9)
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0032 len= 2 data: 08 00
+JIS    | Cons:0x0192 | Mod:-- | Sp:Calculator     | --
+[RAW] handle=0x0032 len= 2 data: 00 00
+[RAW] handle=0x0024 len= 7 data: 00 26 00 00 00 00 00
+JIS    | Key :0x26   | Mod:00 | Sp:None           | 0x39 (9)
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 08 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 0A 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 0A 16 00 00 00 00 00
+JIS    | Key :0x16   | Mod:0A | Sp:None           | 0x53 (S)
+[RAW] handle=0x0024 len= 7 data: 0A 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 08 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 00 26 00 00 00 00 00
+JIS    | Key :0x26   | Mod:00 | Sp:None           | 0x39 (9)
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 00 4A 00 00 00 00 00
+JIS    | Key :0x4A   | Mod:00 | Sp:Home           | 0x00 ( )
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 00 26 00 00 00 00 00
+JIS    | Key :0x26   | Mod:00 | Sp:None           | 0x39 (9)
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 00 4D 00 00 00 00 00
+JIS    | Key :0x4D   | Mod:00 | Sp:End            | 0x00 ( )
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 00 26 00 00 00 00 00
+JIS    | Key :0x26   | Mod:00 | Sp:None           | 0x39 (9)
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 00 4B 00 00 00 00 00
+JIS    | Key :0x4B   | Mod:00 | Sp:PageUp         | 0x00 ( )
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 00 26 00 00 00 00 00
+JIS    | Key :0x26   | Mod:00 | Sp:None           | 0x39 (9)
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+[RAW] handle=0x0024 len= 7 data: 00 4E 00 00 00 00 00
+JIS    | Key :0x4E   | Mod:00 | Sp:PageDown       | 0x00 ( )
+[RAW] handle=0x0024 len= 7 data: 00 00 00 00 00 00 00
+=== Unmapped Codes so far: None ===

@@ -1,6 +1,6 @@
 {
     "name": "BleKbdHost",
-    "version": "0.6.0",
+    "version": "0.6.1",
     "description": "Connect off-the-shelf BLE HID keyboards to ESP32 and M5Stack. Non-blocking BLE Central/Host library.",
     "keywords": [
         "ble",

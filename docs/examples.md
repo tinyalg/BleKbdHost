@@ -175,7 +175,7 @@ A full diagnostic workbench designed to verify every key on US and JIS keyboards
 === BleKbdHost Full Key & BLE/HID Inspector ===
 ...
 [HID] Consumer Map  : Bitmap on Report ID=5 (10 bits mapped, 2 bytes)
-[BLE] Ready         : Connected to "Logi K250" [c0:52:b0:30:5b:af]
+[BLE] Ready         : Connected to "Logi K250" [xx:xx:xx:xx:xx:xx]
 Layout | Source      | Mod    | Special        | ASCII
 [RAW] handle=0x0024 len= 7 data: 02 1F 00 00 00 00 00
 JIS    | Key :0x1F   | Mod:02 | Sp:None           | 0x22 (")

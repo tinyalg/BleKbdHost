@@ -35,10 +35,12 @@ Pick the guide that matches what you want to do first:
     - Both **`Just Works`** keyboards and keyboards that require typing a **6-digit numeric PIN / Passkey** during pairing (enable `setPasscodePairing(true)`, already turned on in all included examples)
     - **Keyboard-only** devices without a built-in touchpad or mouse
     - **US ANSI** (default) and **JIS** layouts; switch multi-OS keyboards to **Windows mode** for standard HID keycodes
-- **Representative BLE HOGP profiles tried in our tests** (covering 7/8/11-byte key reports, array/bitmap media keys, and both pairing modes):
+- **Representative BLE HOGP profiles tried in our tests** (covering 7/8/11-byte key reports, single-/multi-slot array and bitmap media keys, and both pairing modes):
     - **Logitech K250** *(sold as Logicool `K250GRd` in Japan)* — 6-digit Passcode, 7-byte compact HID report, 10-bit bitmap media report, full-size with numpad
     - **BUFFALO BSKBB335SV** — `Just Works`, 11-byte extended HID report, 2-byte array media report, US ANSI layout
     - **THREEPPY MK108** — `Just Works`, 8-byte standard HID report, 2-byte array media report, JIS layout
+    - **ELECOM KEY PALETTO (TK-FS10BMKBK)** — `Just Works`, 8-byte standard HID report, hybrid array/bitmap descriptor, compact JIS layout
+    - **Keychron B1 Pro** — `Just Works`, 8-byte standard HID report, 12-byte 6-slot array media report (ZMK), US ANSI layout
 
 ### Known incompatible
 

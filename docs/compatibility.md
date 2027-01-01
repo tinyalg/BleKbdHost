@@ -36,7 +36,7 @@ Additionally tested on:
 
 - **Keychron B1 Pro:** `Just Works` pairing, standard 8-byte HID input report, and 12-byte multi-slot array Consumer Control report (`6 × 16-bit`, ZMK firmware layout; omits `0x2A4E` Protocol Mode), US ANSI layout (tested in physical `Win` mode).
 
-    ![Keychron B1 Pro](keychron_b1_pro.jpeg){width="650"}
+    ![Keychron B1 Pro](keychron_b1_pro.jpeg){width="550"}
 
 ---
 
